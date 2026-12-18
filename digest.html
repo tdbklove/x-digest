@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>X 河道摘要</title>
+<link rel="stylesheet" href="digest.css">
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1>X 河道摘要</h1>
+    <div id="stats" class="stats"></div>
+    <div class="actions">
+      <button id="exportMd">匯出 Markdown</button>
+      <button id="exportJson">匯出 JSON</button>
+    </div>
+  </div>
+  <div class="bar controls">
+    <div class="tabs" id="filters">
+      <button data-f="all" class="on">全部</button>
+      <button data-f="media">有圖片</button>
+      <button data-f="video">有影片</button>
+      <button data-f="text">純文字</button>
+      <button data-f="original">排除轉推</button>
+    </div>
+    <input id="q" type="search" placeholder="搜尋文字或作者…">
+    <select id="view">
+      <option value="list">逐則清單</option>
+      <option value="author">依作者分組</option>
+      <option value="gallery">圖片影片牆</option>
+    </select>
+    <select id="sort">
+      <option value="new">新 → 舊</option>
+      <option value="old">舊 → 新</option>
+    </select>
+  </div>
+  <div id="topAuthors" class="bar chips"></div>
+</header>
+<main id="main"></main>
+<div id="lightbox" hidden><img alt=""><video controls></video></div>
+<script src="digest.js"></script>
+</body>
+</html>
