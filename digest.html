@@ -12,6 +12,7 @@
     <h1>X 河道摘要</h1>
     <div id="stats" class="stats"></div>
     <div class="actions">
+      <button id="autoTr" title="用 Chrome 內建翻譯，在你的電腦上翻譯，不會上傳">🌐 全部翻成中文</button>
       <button id="exportMd">匯出 Markdown</button>
       <button id="exportJson">匯出 JSON</button>
     </div>
@@ -38,6 +39,7 @@
     </select>
   </div>
   <div id="topAuthors" class="bar chips"></div>
+  <div class="bar"><div id="trStatus" class="tr-status" hidden></div></div>
 </header>
 <main id="main"></main>
 <div id="lightbox" hidden><img alt=""><video controls></video></div>

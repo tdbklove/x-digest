@@ -114,6 +114,181 @@ function renderMedia(t) {
   return h("div", { class: `media n${Math.min(items.length, 4)}` }, items.slice(0, 4));
 }
 
+// ---------- 翻譯（Chrome 內建 Translator API，在本機翻譯，不經過伺服器） ----------
+const tr = {
+  supported: "Translator" in self,
+  lang: new Map(), // 推文網址 → 偵測到的語言
+  cache: new Map(), // 推文網址 → { text, quote }
+  shown: new Set(), // 目前顯示譯文的推文
+  busy: new Set(),
+  translators: new Map(), // 來源語言 → Promise<Translator>
+  target: null,
+  auto: localStorage.getItem("xdigest-autotr") === "1",
+};
+const langName = (code) => {
+  try { return new Intl.DisplayNames(["zh-Hant"], { type: "language" }).of(code) || code; } catch { return code; }
+};
+const isChinese = (lang) => /^zh/i.test(lang || "");
+
+function guessLang(text) {
+  if (/[\uac00-\ud7af]/.test(text)) return "ko";
+  if (/[\u3040-\u30ff]/.test(text)) return "ja";
+  if (/[\u4e00-\u9fff]/.test(text)) return "zh";
+  if (/[a-z]{3}/i.test(text)) return "en";
+  return "und";
+}
+
+async function detectLang(text) {
+  if (!text.trim()) return "und";
+  // 先用肉眼可辨的文字系統判斷：韓文、日文假名不會誤判
+  const guess = guessLang(text);
+  if (guess === "ko" || guess === "ja") return guess;
+  if (globalThis.chrome?.i18n?.detectLanguage) {
+    try {
+      const r = await chrome.i18n.detectLanguage(text.replace(/https?:\/\/\S+|[@#]\S+/g, ""));
+      const top = r?.languages?.[0]?.language;
+      if (top && top !== "und") return top.split("-")[0] === "zh" ? "zh" : top.split("-")[0];
+    } catch {}
+  }
+  return guess;
+}
+
+async function detectAll(tweets) {
+  await Promise.all(
+    tweets.filter((t) => !tr.lang.has(t.url)).map(async (t) => {
+      tr.lang.set(t.url, await detectLang(`${t.text}\n${t.quoteText}`));
+    })
+  );
+}
+
+const needsTranslate = (t) => {
+  const l = tr.lang.get(t.url);
+  return tr.supported && l && l !== "und" && !isChinese(l);
+};
+
+// availability() 在某些環境會一直不回應，加上逾時保護
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]);
+
+async function getTranslator(source) {
+  if (!tr.translators.has(source)) {
+    const p = (async () => {
+      // 優先翻成繁體中文，不支援時退回 zh
+      for (const target of tr.target ? [tr.target] : ["zh-Hant", "zh"]) {
+        const a = await withTimeout(Translator.availability({ sourceLanguage: source, targetLanguage: target }), 15000);
+        if (a === "unavailable") continue;
+        if (a !== "available") setTrStatus(`正在下載「${langName(source)}」翻譯模型…第一次需要等一下`);
+        const t = await Translator.create({
+          sourceLanguage: source,
+          targetLanguage: target,
+          monitor(m) {
+            m.addEventListener("downloadprogress", (e) =>
+              setTrStatus(`正在下載「${langName(source)}」翻譯模型 ${Math.round(e.loaded * 100)}%`));
+          },
+        });
+        tr.target = target;
+        return t;
+      }
+      throw new Error(`Chrome 不支援把「${langName(source)}」翻成中文`);
+    })();
+    p.catch(() => tr.translators.delete(source)); // 失敗了下次可以重試
+    tr.translators.set(source, p);
+  }
+  return tr.translators.get(source);
+}
+
+async function translateTweet(t) {
+  if (tr.cache.has(t.url) || tr.busy.has(t.url)) return;
+  tr.busy.add(t.url);
+  try {
+    const translator = await getTranslator(tr.lang.get(t.url));
+    const text = t.text ? await translator.translate(t.text) : "";
+    const quote = t.quoteText ? await translator.translate(t.quoteText) : "";
+    tr.cache.set(t.url, { text, quote });
+  } finally {
+    tr.busy.delete(t.url);
+  }
+}
+
+function setTrStatus(msg) {
+  const el = $("#trStatus");
+  el.textContent = msg || "";
+  el.hidden = !msg;
+}
+
+function translateErrorText(e) {
+  return e?.message === "timeout"
+    ? "翻譯功能沒有回應：請確認 Chrome 是 138 以上的桌面版"
+    : `翻譯失敗：${e?.message || e}`;
+}
+
+function translateButton(t) {
+  if (!needsTranslate(t)) return null;
+  const shown = tr.shown.has(t.url);
+  return h("button", {
+    class: "tr-btn",
+    onclick: async (e) => {
+      if (shown) { tr.shown.delete(t.url); render(); return; }
+      e.currentTarget.textContent = "翻譯中…";
+      try {
+        await translateTweet(t);
+        tr.shown.add(t.url);
+        setTrStatus("");
+      } catch (err) {
+        setTrStatus(translateErrorText(err));
+      }
+      render();
+    },
+  }, shown ? "顯示原文" : "翻譯");
+}
+
+function renderTranslation(t) {
+  const c = tr.shown.has(t.url) && tr.cache.get(t.url);
+  if (!c) return null;
+  return h("div", { class: "translation" },
+    h("span", { class: "tr-label" }, "譯文"),
+    c.text ? h("p", { class: "text" }, c.text) : null,
+    c.quote ? h("div", { class: "quote" }, c.quote) : null
+  );
+}
+
+// 「全部翻成中文」：依目前畫面上的推文順序逐則翻譯，邊翻邊更新
+async function translateVisible() {
+  if (tr.running || tr.failed) return;
+  tr.running = true;
+  try {
+    // 換篩選、排序或有新資料時，畫面上可能多出還沒翻的推文，翻完一輪再檢查一次
+    for (;;) {
+      const list = visible().filter((t) => needsTranslate(t) && !tr.shown.has(t.url));
+      if (!tr.auto || !list.length) break;
+      let done = 0;
+      for (const t of list) {
+        if (!tr.auto) break;
+        await translateTweet(t);
+        tr.shown.add(t.url);
+        done++;
+        setTrStatus(`翻譯中 ${done} / ${list.length}`);
+        if (done % 5 === 0) render();
+      }
+      render();
+    }
+    setTrStatus("");
+  } catch (err) {
+    tr.failed = true; // 出錯就先停下，避免一直重試；重新按開關會再試一次
+    setTrStatus(translateErrorText(err));
+  } finally {
+    tr.running = false;
+  }
+}
+
+function setAutoTranslate(on) {
+  tr.auto = on;
+  tr.failed = false;
+  localStorage.setItem("xdigest-autotr", on ? "1" : "0");
+  $("#autoTr").classList.toggle("on", on);
+  if (on) translateVisible();
+  else { tr.shown.clear(); setTrStatus(""); render(); }
+}
+
 function renderTweet(t, { compact = false } = {}) {
   return h("article", { class: "tweet" },
     contextLine(t)
@@ -127,10 +302,12 @@ function renderTweet(t, { compact = false } = {}) {
       h("div", { class: "meta" },
         compact ? null : h("span", { class: "name" }, t.name),
         compact ? null : h("a", { class: "handle", href: `https://x.com/${t.handle.slice(1)}`, target: "_blank" }, t.handle),
-        h("a", { class: "time", href: t.url, target: "_blank", rel: "noopener", title: t.time }, "· " + relTime(t.time))
+        h("a", { class: "time", href: t.url, target: "_blank", rel: "noopener", title: t.time }, "· " + relTime(t.time)),
+        translateButton(t)
       ),
       t.text ? h("p", { class: "text" }, richText(t.text)) : null,
       t.quoteText ? h("div", { class: "quote" }, richText(t.quoteText)) : null,
+      renderTranslation(t),
       renderMedia(t),
       t.card ? h("a", { class: "card", href: t.card.url, target: "_blank", rel: "noopener" }, "🔗 " + t.card.url) : null,
       t.metrics ? h("div", { class: "metrics" }, t.metrics) : null
@@ -225,6 +402,7 @@ function render() {
   }
   const view = state.view === "author" ? renderByAuthor(list) : state.view === "gallery" ? renderGallery(list) : renderList(list);
   main.replaceChildren(view);
+  if (tr.auto) translateVisible();
 }
 
 // ---------- 匯出 ----------
@@ -260,6 +438,12 @@ $("#filters").onclick = (e) => {
 };
 let qTimer;
 $("#q").oninput = (e) => { clearTimeout(qTimer); qTimer = setTimeout(() => { state.q = e.target.value; render(); }, 200); };
+if (tr.supported) {
+  $("#autoTr").classList.toggle("on", tr.auto);
+  $("#autoTr").onclick = () => setAutoTranslate(!tr.auto);
+} else {
+  $("#autoTr").hidden = true; // Chrome 太舊（138 以前）就不顯示翻譯功能
+}
 $("#view").onchange = (e) => { state.view = e.target.value; render(); };
 // 記住排序方式，下次打開摘要頁沿用
 state.sort = localStorage.getItem("xdigest-sort") || "new";
@@ -283,13 +467,19 @@ async function load() {
       { url: "#2", name: "另一個帳號", handle: "@other", avatar: "", time: new Date(now - 7.2e6).toISOString(), text: "多行文字\n第二行", quoteText: "被引用的推文內容", images: [], videos: [{ poster: "", src: "" }], card: null, context: "示範帳號 已轉發", metrics: "",
         reposters: [{ name: "示範帳號", handle: "@demo" }, { name: "小明", handle: "@ming" }, { name: "小華", handle: "@hua" }] },
       { url: "#3", name: "舊資料格式", handle: "@legacy", avatar: "", time: new Date(now - 3e5).toISOString(), text: "沒有 reposters 欄位的舊資料", quoteText: "", images: [], videos: [], card: null, context: "阿傑 已轉發", metrics: "" },
+      { url: "#4", name: "한국 계정", handle: "@kr", avatar: "", time: new Date(now - 9e5).toISOString(), text: "오늘 날씨가 정말 좋네요! 산책하러 가야겠어요.", quoteText: "", images: [], videos: [], card: null, context: "", metrics: "" },
+      { url: "#5", name: "English", handle: "@en", avatar: "", time: new Date(now - 1.2e6).toISOString(), text: "Just finished reading a great book about space exploration.", quoteText: "", images: [], videos: [], card: null, context: "", metrics: "" },
     ];
   }
+  await detectAll(state.tweets);
   render();
 }
 if (globalThis.chrome?.storage?.onChanged) {
   chrome.storage.onChanged.addListener((c, area) => {
-    if (area === "local" && c.tweets) { state.tweets = c.tweets.newValue || []; render(); }
+    if (area === "local" && c.tweets) {
+      state.tweets = c.tweets.newValue || [];
+      detectAll(state.tweets).then(render);
+    }
   });
 }
 load();
