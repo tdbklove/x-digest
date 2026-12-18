@@ -289,6 +289,162 @@ function setAutoTranslate(on) {
   else { tr.shown.clear(); setTrStatus(""); render(); }
 }
 
+// ---------- 下載原尺寸圖片與影片 ----------
+// 圖片：把 pbs.twimg.com 的網址換成 name=orig（原檔）。
+// 影片：頁面上是 blob: 串流，改向 X 嵌入推文用的公開 API 查最高畫質 MP4。
+// 檔案存到「下載資料夾/x-digest/作者帳號/推文ID_序號.副檔名」，下載過的會記住並略過。
+const dl = { done: new Set(), running: false, cancel: false };
+
+async function loadDownloaded() {
+  if (!globalThis.chrome?.storage?.local) return;
+  const { downloaded = [] } = await chrome.storage.local.get("downloaded");
+  dl.done = new Set(downloaded);
+}
+const saveDownloaded = () =>
+  globalThis.chrome?.storage?.local && chrome.storage.local.set({ downloaded: [...dl.done] });
+
+const statusIdOf = (url) => url.match(/\/status\/(\d+)/)?.[1] || "";
+const hasMedia = (t) => t.images.length + t.videos.length > 0;
+const photoKey = (src) => "photo:" + (src.match(/\/media\/([\w-]+)/)?.[1] || src);
+const videoKey = (t, i) => `video:${statusIdOf(t.url)}_${i}`;
+const keysOf = (t) => [...t.images.map(photoKey), ...t.videos.map((_, i) => videoKey(t, i))];
+const isDownloaded = (t) => hasMedia(t) && keysOf(t).every((k) => dl.done.has(k));
+const safeName = (s) => (s || "unknown").replace(/[^\w.-]/g, "_");
+
+async function fetchTweetVideos(id) {
+  // 嵌入推文 API 的 token 算法（與官方 react-tweet 相同）
+  const token = ((Number(id) / 1e15) * Math.PI).toString(36).replace(/(0+|\.)/g, "");
+  const res = await fetch(`https://cdn.syndication.twimg.com/tweet-result?id=${id}&token=${token}&lang=en`);
+  if (!res.ok) throw new Error(`查詢影片失敗（HTTP ${res.status}）`);
+  const data = await res.json();
+  if (!data?.id_str) throw new Error("這則推文無法公開查詢（可能是敏感內容、私人帳號或已刪除）");
+  const pick = (details = []) =>
+    details
+      .filter((m) => m.type === "video" || m.type === "animated_gif")
+      .map((m) => (m.video_info?.variants || [])
+        .filter((v) => v.content_type === "video/mp4")
+        .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0]?.url)
+      .filter(Boolean);
+  const own = pick(data.mediaDetails);
+  // 影片如果在被引用的推文裡，本則的 mediaDetails 會是空的
+  return own.length ? own : pick(data.quoted_tweet?.mediaDetails);
+}
+
+async function jobsOf(t) {
+  const id = statusIdOf(t.url);
+  const folder = `x-digest/${safeName(t.handle.replace(/^@/, ""))}`;
+  const jobs = [];
+  let error = null;
+  let n = 0;
+  t.images.forEach((src) => {
+    n++;
+    const key = photoKey(src);
+    if (dl.done.has(key)) return;
+    const u = new URL(src);
+    const ext = (u.searchParams.get("format") || "jpg").replace("webp", "jpg");
+    u.searchParams.set("name", "orig");
+    jobs.push({ key, url: u.toString(), filename: `${folder}/${id}_${n}.${ext}` });
+  });
+  const pending = t.videos.map((v, i) => ({ v, i })).filter(({ i }) => !dl.done.has(videoKey(t, i)));
+  if (pending.length) {
+    const direct = pending.every(({ v }) => v.src); // GIF 類影片本來就有 mp4 網址
+    // 影片查不到時，圖片照樣下載，再回報錯誤
+    try {
+      const urls = direct ? t.videos.map((v) => v.src) : await fetchTweetVideos(id);
+      pending.forEach(({ v, i }) => {
+        const url = urls[i] || v.src;
+        if (url) jobs.push({ key: videoKey(t, i), url, filename: `${folder}/${id}_${n + i + 1}.mp4` });
+        else error = new Error("找不到影片檔案網址");
+      });
+    } catch (err) {
+      error = err;
+    }
+  }
+  return { jobs, error };
+}
+
+// 開始下載並等到完成，才能回報失敗原因
+async function downloadAndWait(job) {
+  const id = await chrome.downloads.download({ url: job.url, filename: job.filename, conflictAction: "uniquify", saveAs: false });
+  return new Promise((resolve, reject) => {
+    const onChanged = (d) => {
+      if (d.id !== id || !d.state) return;
+      if (d.state.current === "complete") { chrome.downloads.onChanged.removeListener(onChanged); resolve(); }
+      if (d.state.current === "interrupted") {
+        chrome.downloads.onChanged.removeListener(onChanged);
+        reject(new Error(d.error?.current || "下載中斷"));
+      }
+    };
+    chrome.downloads.onChanged.addListener(onChanged);
+  });
+}
+
+function setDlStatus(msg) {
+  const el = $("#dlStatus");
+  el.textContent = msg || "";
+  el.hidden = !msg;
+}
+
+async function downloadTweets(tweets) {
+  if (dl.running) return;
+  if (!globalThis.chrome?.downloads) { setDlStatus("要在擴充功能裡開啟摘要頁才能下載"); return; }
+  dl.running = true;
+  dl.cancel = false;
+  $("#dlAll").textContent = "✕ 取消下載";
+  let files = 0;
+  let doneTweets = 0;
+  const errors = [];
+  const queue = [...tweets];
+  const worker = async () => {
+    while (queue.length && !dl.cancel) {
+      const t = queue.shift();
+      try {
+        const { jobs, error } = await jobsOf(t);
+        for (const job of jobs) {
+          if (dl.cancel) break;
+          await downloadAndWait(job);
+          dl.done.add(job.key);
+          files++;
+        }
+        if (error) throw error;
+      } catch (err) {
+        errors.push(`${t.handle}：${err.message || err}`);
+      }
+      doneTweets++;
+      if (doneTweets % 5 === 0) render(); // 更新每則的「已下載」標示
+      setDlStatus(`下載中… ${doneTweets} / ${tweets.length} 則推文，已存 ${files} 個檔案` + (errors.length ? `，失敗 ${errors.length} 則` : ""));
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]); // 同時 3 個，避免太快被擋
+  await saveDownloaded();
+  dl.running = false;
+  $("#dlAll").textContent = "⬇ 下載媒體";
+  const head = dl.cancel ? "已取消" : "下載完成";
+  setDlStatus(`${head}：存了 ${files} 個檔案到「下載/x-digest」` +
+    (errors.length ? `；${errors.length} 則失敗（再按一次會重試）：${errors.slice(0, 3).join("；")}` : ""));
+  render();
+}
+
+function downloadButton(t) {
+  if (!hasMedia(t)) return null;
+  const done = isDownloaded(t);
+  return h("button", {
+    class: done ? "dl-btn done" : "dl-btn",
+    title: done ? "已下載過" : "下載這則的圖片與影片",
+    onclick: () => downloadTweets([t]),
+  }, done ? "✓ 已下載" : "⬇");
+}
+
+$("#dlAll").onclick = () => {
+  if (dl.running) { dl.cancel = true; $("#dlAll").textContent = "取消中…"; return; }
+  const list = visible().filter((t) => hasMedia(t) && !isDownloaded(t));
+  if (!list.length) { setDlStatus("目前篩選出的推文沒有還沒下載的圖片或影片"); return; }
+  const imgs = list.reduce((n, t) => n + t.images.filter((s) => !dl.done.has(photoKey(s))).length, 0);
+  const vids = list.reduce((n, t) => n + t.videos.filter((_, i) => !dl.done.has(videoKey(t, i))).length, 0);
+  if (!confirm(`要下載目前篩選出的 ${list.length} 則推文中的 ${imgs} 張圖片、${vids} 部影片嗎？\n\n會存到「下載資料夾/x-digest/作者帳號/」，下載過的會自動略過。\n影片是最高畫質，檔案可能比較大。`)) return;
+  downloadTweets(list);
+};
+
 function renderTweet(t, { compact = false } = {}) {
   return h("article", { class: "tweet" },
     contextLine(t)
@@ -303,7 +459,8 @@ function renderTweet(t, { compact = false } = {}) {
         compact ? null : h("span", { class: "name" }, t.name),
         compact ? null : h("a", { class: "handle", href: `https://x.com/${t.handle.slice(1)}`, target: "_blank" }, t.handle),
         h("a", { class: "time", href: t.url, target: "_blank", rel: "noopener", title: t.time }, "· " + relTime(t.time)),
-        translateButton(t)
+        translateButton(t),
+        downloadButton(t)
       ),
       t.text ? h("p", { class: "text" }, richText(t.text)) : null,
       t.quoteText ? h("div", { class: "quote" }, richText(t.quoteText)) : null,
@@ -472,6 +629,7 @@ async function load() {
     ];
   }
   await detectAll(state.tweets);
+  await loadDownloaded();
   render();
 }
 if (globalThis.chrome?.storage?.onChanged) {

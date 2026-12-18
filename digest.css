@@ -38,7 +38,12 @@ main { max-width: 1100px; margin: 0 auto; padding: 16px; }
 .translation .quote { margin-top: 6px; }
 .tr-label { font-size: 11px; color: var(--accent); font-weight: 600; }
 .tr-status { font-size: 13px; color: var(--accent); }
-.bar:has(> .tr-status[hidden]) { display: none; }
+.status-bar:not(:has(> :not([hidden]))) { display: none; }
+.dl-btn { padding: 0 8px; font-size: 12px; color: var(--muted); background: none; border-color: transparent; }
+.dl-btn:hover { border-color: var(--muted); }
+.dl-btn.done { color: #00ba7c; }
+.meta .dl-btn { margin-left: auto; }
+.meta .tr-btn + .dl-btn { margin-left: 0; }
 .tweet .ctx.hot { color: #f91880; font-weight: 600; }
 .meta { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
 .meta .name { font-weight: 700; }
