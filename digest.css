@@ -30,6 +30,7 @@ main { max-width: 1100px; margin: 0 auto; padding: 16px; }
 .tweet { display: grid; grid-template-columns: 44px 1fr; gap: 10px; padding: 14px 4px; border-bottom: 1px solid var(--line); }
 .tweet .avatar { width: 44px; height: 44px; border-radius: 50%; background: var(--line); object-fit: cover; }
 .tweet .ctx { grid-column: 1 / -1; color: var(--muted); font-size: 13px; margin-left: 54px; margin-bottom: -8px; }
+.tweet .ctx.hot { color: #f91880; font-weight: 600; }
 .meta { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
 .meta .name { font-weight: 700; }
 .meta .handle, .meta .time { color: var(--muted); font-size: 14px; }

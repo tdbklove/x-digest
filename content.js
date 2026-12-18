@@ -57,6 +57,17 @@
   // X 在 2026 年改版：拿掉了 data-testid 和 <time>，改成 id 結尾為
   // -author / -time / -text / -attachments / -counts / -social 的區塊。
   // 這裡兩種寫法都支援：新版優先，找不到再用舊版選擇器。
+  const REPOST_RE = /\s*(已轉發|已轉貼|已轉推|轉發了|轉推了|reposted|retweeted)\s*$/i;
+
+  function mergeReposters(a = [], b = []) {
+    const out = [...a];
+    b.forEach((r) => {
+      const key = r.handle || r.name;
+      if (!out.some((x) => (x.handle || x.name) === key)) out.push(r);
+    });
+    return out;
+  }
+
   const pick = (root, ...selectors) => {
     for (const s of selectors) {
       const el = root.querySelector(s);
@@ -118,6 +129,15 @@
     const social = pick(article, '[id$="-social"]', '[data-testid="socialContext"]');
     const context = social ? textOf(social) : "";
 
+    // 轉發者：社群提示列寫著「某某 已轉發」時，記下是誰轉的
+    const reposters = [];
+    if (social && REPOST_RE.test(context)) {
+      const a = social.querySelector('a[href^="/"]') || social.closest('a[href^="/"]');
+      const slug = a?.getAttribute("href").split("/")[1] || "";
+      const who = context.replace(REPOST_RE, "").trim();
+      reposters.push({ name: who || slug, handle: slug ? "@" + slug : "" });
+    }
+
     return {
       url,
       name,
@@ -130,6 +150,7 @@
       videos,
       card: cardLink ? { url: cardLink, image: cardImage } : null,
       context: context === "已釘選" || context === "Pinned" ? "" : context, // 例如「某某 已轉發」
+      reposters,
       metrics: parseMetrics(article),
       collectedAt: Date.now(),
     };
@@ -142,13 +163,19 @@
       const t = parseTweet(article);
       if (!t) return;
       const prev = collected.get(t.url);
-      // 影片海報常常晚一點才載入，遇到資料更完整的版本就覆蓋
       if (!prev) {
         collected.set(t.url, t);
         added++;
-      } else if (t.images.length + t.videos.length > prev.images.length + prev.videos.length) {
-        collected.set(t.url, { ...t, collectedAt: prev.collectedAt });
+        return;
       }
+      // 同一則貼文又出現：可能是另一位朋友轉發的，把轉發者合併起來
+      const reposters = mergeReposters(prev.reposters, t.reposters);
+      // 影片海報常常晚一點才載入，遇到資料更完整的版本就覆蓋
+      const base =
+        t.images.length + t.videos.length > prev.images.length + prev.videos.length
+          ? { ...t, collectedAt: prev.collectedAt, context: prev.context || t.context }
+          : prev;
+      collected.set(t.url, { ...base, reposters });
     });
     return added;
   }

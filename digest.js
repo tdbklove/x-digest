@@ -62,7 +62,23 @@ $("#lightbox").onclick = () => {
 document.addEventListener("keydown", (e) => e.key === "Escape" && $("#lightbox").onclick());
 
 // ---------- 篩選 ----------
-const isRetweet = (t) => /轉發|轉推|reposted|Retweeted/i.test(t.context || "");
+const REPOST_RE = /\s*(已轉發|已轉貼|已轉推|轉發了|轉推了|reposted|retweeted)\s*$/i;
+
+// 在河道上轉發這則的朋友（舊資料沒有 reposters 欄位，就從提示文字推回來）
+function repostersOf(t) {
+  if (t.reposters?.length) return t.reposters;
+  if (REPOST_RE.test(t.context || "")) return [{ name: t.context.replace(REPOST_RE, "").trim(), handle: "" }];
+  return [];
+}
+const circleCount = (t) => repostersOf(t).length;
+const isRetweet = (t) => circleCount(t) > 0 || /轉發|轉推|reposted|Retweeted/i.test(t.context || "");
+
+function contextLine(t) {
+  const names = repostersOf(t).map((r) => r.name || r.handle);
+  if (!names.length) return t.context || "";
+  if (names.length <= 2) return `${names.join("、")} 已轉發`;
+  return `${names.slice(0, 2).join("、")} 等 ${names.length} 人已轉發`;
+}
 
 function visible() {
   const q = state.q.trim().toLowerCase();
@@ -72,10 +88,13 @@ function visible() {
     if (state.filter === "video" && !t.videos.length) return false;
     if (state.filter === "text" && (t.images.length || t.videos.length)) return false;
     if (state.filter === "original" && isRetweet(t)) return false;
+    if (state.filter === "circle" && circleCount(t) < 2) return false;
     if (q && !`${t.text} ${t.quoteText} ${t.name} ${t.handle}`.toLowerCase().includes(q)) return false;
     return true;
   });
-  list.sort((a, b) => (state.sort === "new" ? 1 : -1) * (new Date(b.time) - new Date(a.time)));
+  const byTime = (a, b) => new Date(b.time) - new Date(a.time);
+  if (state.sort === "circle") list.sort((a, b) => circleCount(b) - circleCount(a) || byTime(a, b));
+  else list.sort((a, b) => (state.sort === "new" ? 1 : -1) * byTime(a, b));
   return list;
 }
 
@@ -97,7 +116,12 @@ function renderMedia(t) {
 
 function renderTweet(t, { compact = false } = {}) {
   return h("article", { class: "tweet" },
-    t.context ? h("div", { class: "ctx" }, "↻ " + t.context) : null,
+    contextLine(t)
+      ? h("div", {
+          class: circleCount(t) >= 2 ? "ctx hot" : "ctx",
+          title: repostersOf(t).map((r) => `${r.name} ${r.handle}`.trim()).join("\n"),
+        }, "↻ " + contextLine(t))
+      : null,
     compact ? h("span") : h("img", { class: "avatar", src: t.avatar || "", alt: "", loading: "lazy" }),
     h("div", {},
       h("div", { class: "meta" },
@@ -166,7 +190,8 @@ function renderStats() {
   const s = $("#stats");
   s.replaceChildren(
     h("b", {}, all.length), " 則推文 · ", h("b", {}, authors.size), " 位作者 · ",
-    h("b", {}, imgs), " 張圖 · ", h("b", {}, vids), " 部影片", span
+    h("b", {}, imgs), " 張圖 · ", h("b", {}, vids), " 部影片 · ",
+    h("b", {}, all.filter((t) => circleCount(t) >= 2).length), " 則多位朋友轉發", span
   );
 
   // 發文最多的作者，點了就只看他
@@ -214,7 +239,7 @@ $("#exportJson").onclick = () => download(`x-digest-${stamp()}.json`, JSON.strin
 $("#exportMd").onclick = () => {
   const md = visible().map((t) => {
     const lines = [`### ${t.name} (${t.handle}) — ${new Date(t.time).toLocaleString("zh-TW")}`];
-    if (t.context) lines.push(`> ↻ ${t.context}`);
+    if (contextLine(t)) lines.push(`> ↻ ${contextLine(t)}`);
     if (t.text) lines.push("", t.text);
     if (t.quoteText) lines.push("", t.quoteText.split("\n").map((l) => "> " + l).join("\n"));
     t.images.forEach((src) => lines.push("", `![](${src})`));
@@ -236,7 +261,14 @@ $("#filters").onclick = (e) => {
 let qTimer;
 $("#q").oninput = (e) => { clearTimeout(qTimer); qTimer = setTimeout(() => { state.q = e.target.value; render(); }, 200); };
 $("#view").onchange = (e) => { state.view = e.target.value; render(); };
-$("#sort").onchange = (e) => { state.sort = e.target.value; render(); };
+// 記住排序方式，下次打開摘要頁沿用
+state.sort = localStorage.getItem("xdigest-sort") || "new";
+$("#sort").value = state.sort;
+$("#sort").onchange = (e) => {
+  state.sort = e.target.value;
+  localStorage.setItem("xdigest-sort", state.sort);
+  render();
+};
 
 // ---------- 載入資料 ----------
 async function load() {
@@ -248,7 +280,9 @@ async function load() {
     const now = Date.now();
     state.tweets = [
       { url: "#1", name: "示範帳號", handle: "@demo", avatar: "", time: new Date(now - 6e5).toISOString(), text: "這是一則示範推文 https://example.com #測試 @someone", quoteText: "", images: [], videos: [], card: null, context: "", metrics: "12 則回覆、30 次轉發、200 個喜歡" },
-      { url: "#2", name: "另一個帳號", handle: "@other", avatar: "", time: new Date(now - 7.2e6).toISOString(), text: "多行文字\n第二行", quoteText: "被引用的推文內容", images: [], videos: [{ poster: "", src: "" }], card: null, context: "示範帳號 已轉發", metrics: "" },
+      { url: "#2", name: "另一個帳號", handle: "@other", avatar: "", time: new Date(now - 7.2e6).toISOString(), text: "多行文字\n第二行", quoteText: "被引用的推文內容", images: [], videos: [{ poster: "", src: "" }], card: null, context: "示範帳號 已轉發", metrics: "",
+        reposters: [{ name: "示範帳號", handle: "@demo" }, { name: "小明", handle: "@ming" }, { name: "小華", handle: "@hua" }] },
+      { url: "#3", name: "舊資料格式", handle: "@legacy", avatar: "", time: new Date(now - 3e5).toISOString(), text: "沒有 reposters 欄位的舊資料", quoteText: "", images: [], videos: [], card: null, context: "阿傑 已轉發", metrics: "" },
     ];
   }
   render();
