@@ -1,6 +1,6 @@
 // X 河道摘要 — 整理顯示頁
 const $ = (s) => document.querySelector(s);
-const state = { tweets: [], filter: "all", q: "", view: "list", sort: "new", author: "" };
+const state = { tweets: [], filter: "all", q: "", view: "list", sort: "new", author: "", latestSession: 0 };
 
 // ---------- 小工具 ----------
 function h(tag, attrs = {}, ...children) {
@@ -89,6 +89,7 @@ function visible() {
     if (state.filter === "text" && (t.images.length || t.videos.length)) return false;
     if (state.filter === "original" && isRetweet(t)) return false;
     if (state.filter === "circle" && circleCount(t) < 2) return false;
+    if (state.filter === "latest" && (!state.latestSession || t.session !== state.latestSession)) return false;
     if (q && !`${t.text} ${t.quoteText} ${t.name} ${t.handle}`.toLowerCase().includes(q)) return false;
     return true;
   });
@@ -445,6 +446,14 @@ $("#dlAll").onclick = () => {
   downloadTweets(list);
 };
 
+// 滑鼠移到時間上：顯示發文時間、何時從哪個頁面蒐集的
+function tweetTooltip(t) {
+  const lines = [`發文：${new Date(t.time).toLocaleString("zh-TW")}`];
+  if (t.collectedAt) lines.push(`蒐集：${new Date(t.collectedAt).toLocaleString("zh-TW")}`);
+  if (t.source) lines.push(`來源：${t.source}`);
+  return lines.join("\n");
+}
+
 function renderTweet(t, { compact = false } = {}) {
   return h("article", { class: "tweet" },
     contextLine(t)
@@ -458,7 +467,7 @@ function renderTweet(t, { compact = false } = {}) {
       h("div", { class: "meta" },
         compact ? null : h("span", { class: "name" }, t.name),
         compact ? null : h("a", { class: "handle", href: `https://x.com/${t.handle.slice(1)}`, target: "_blank" }, t.handle),
-        h("a", { class: "time", href: t.url, target: "_blank", rel: "noopener", title: t.time }, "· " + relTime(t.time)),
+        h("a", { class: "time", href: t.url, target: "_blank", rel: "noopener", title: tweetTooltip(t) }, "· " + relTime(t.time)),
         translateButton(t),
         downloadButton(t)
       ),
@@ -614,7 +623,8 @@ $("#sort").onchange = (e) => {
 // ---------- 載入資料 ----------
 async function load() {
   if (globalThis.chrome?.storage?.local) {
-    const { tweets = [] } = await chrome.storage.local.get("tweets");
+    const { tweets = [], status } = await chrome.storage.local.get(["tweets", "status"]);
+    state.latestSession = status?.session || 0;
     state.tweets = tweets;
   } else {
     // 直接用瀏覽器打開檔案（不是當擴充功能）時，用示範資料預覽版面
@@ -634,6 +644,7 @@ async function load() {
 }
 if (globalThis.chrome?.storage?.onChanged) {
   chrome.storage.onChanged.addListener((c, area) => {
+    if (area === "local" && c.status) state.latestSession = c.status.newValue?.session || 0;
     if (area === "local" && c.tweets) {
       state.tweets = c.tweets.newValue || [];
       detectAll(state.tweets).then(render);

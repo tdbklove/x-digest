@@ -156,12 +156,34 @@
     };
   }
 
+  // 這次蒐集的批次編號與來源頁面（例如「/home · 追蹤中」），讓摘要頁能分辨新舊資料
+  let session = 0;
+  let source = "";
+  function currentSource() {
+    const tab = document.querySelector('[role="tab"][aria-selected="true"]');
+    const label = tab ? textOf(tab).trim() : "";
+    return label ? `${location.pathname} · ${label}` : location.pathname;
+  }
+
+  // 只收「真的出現在畫面上」的推文：X 會先把畫面上下方還沒捲到的推文放進網頁，
+  // 也可能把沒在看的分頁內容藏在網頁裡，這些都不算。
+  const MIN_VISIBLE_PX = 60;
+  function isOnScreen(article) {
+    if (article.checkVisibility && !article.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+    const r = article.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) return false;
+    const visible = Math.min(r.bottom, window.innerHeight) - Math.max(r.top, 0);
+    return visible >= Math.min(MIN_VISIBLE_PX, r.height);
+  }
+
   function harvest() {
     let added = 0;
     document.querySelectorAll("article").forEach((article) => {
       if (article.parentElement?.closest("article")) return; // 引用推文內嵌的 article 交給外層處理
-      const t = parseTweet(article);
-      if (!t) return;
+      if (!isOnScreen(article)) return;
+      const parsed = parseTweet(article);
+      if (!parsed) return;
+      const t = { ...parsed, session, source };
       const prev = collected.get(t.url);
       if (!prev) {
         collected.set(t.url, t);
@@ -175,7 +197,8 @@
         t.images.length + t.videos.length > prev.images.length + prev.videos.length
           ? { ...t, collectedAt: prev.collectedAt, context: prev.context || t.context }
           : prev;
-      collected.set(t.url, { ...base, reposters });
+      // 以前蒐集過、這次又看到：算進這次的批次
+      collected.set(t.url, { ...base, reposters, session, source: prev.session === session ? base.source : source });
     });
     return added;
   }
@@ -183,13 +206,15 @@
   async function save(status) {
     await chrome.storage.local.set({
       tweets: [...collected.values()],
-      status: { ...status, count: collected.size, updatedAt: Date.now(), page: location.href },
+      status: { ...status, count: collected.size, updatedAt: Date.now(), page: location.href, session },
     });
   }
 
   async function run({ maxTweets = 100, delay = 1500, append = true }) {
     if (running) return;
     running = true;
+    session = Date.now();
+    source = currentSource();
     collected = new Map();
     if (append) {
       const { tweets = [] } = await chrome.storage.local.get("tweets");
