@@ -22,6 +22,8 @@
   <label>要蒐集幾則 <input id="max" type="number" min="10" max="1000" step="10" value="100"></label>
   <label>每次捲動間隔（毫秒）<input id="delay" type="number" min="600" max="10000" step="100" value="1500"></label>
   <label>接在上次的資料後面 <input id="append" type="checkbox" checked></label>
+  <label>自動清理：保留天數 <input id="keepDays" type="number" min="0" max="3650" step="1" value="7"></label>
+  <div id="keepHint" class="muted"></div>
   <div class="row">
     <button id="start" class="primary">開始蒐集</button>
     <button id="stop">停止</button>
@@ -31,6 +33,7 @@
     <button id="open" class="primary">開啟摘要頁</button>
   </div>
   <p class="muted">請在 x.com 的首頁河道（或任何列表頁）按「開始」。蒐集時請讓該分頁保持在前景。 <a id="clear">清除所有資料</a></p>
+  <script src="retention.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

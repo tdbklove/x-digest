@@ -621,11 +621,20 @@ $("#sort").onchange = (e) => {
 };
 
 // ---------- 載入資料 ----------
+// 打開摘要頁時清掉過期推文；正在蒐集時先不動，免得和內容腳本互相覆蓋
+async function pruneStored({ tweets = [], status, settings }) {
+  const collecting = status?.state === "running" && Date.now() - (status.updatedAt || 0) < 30000;
+  if (collecting) return tweets;
+  const kept = pruneTweets(tweets, settings?.keepDays);
+  if (kept.length !== tweets.length) await chrome.storage.local.set({ tweets: kept });
+  return kept;
+}
+
 async function load() {
   if (globalThis.chrome?.storage?.local) {
-    const { tweets = [], status } = await chrome.storage.local.get(["tweets", "status"]);
-    state.latestSession = status?.session || 0;
-    state.tweets = tweets;
+    const stored = await chrome.storage.local.get(["tweets", "status", "settings"]);
+    state.latestSession = stored.status?.session || 0;
+    state.tweets = await pruneStored(stored);
   } else {
     // 直接用瀏覽器打開檔案（不是當擴充功能）時，用示範資料預覽版面
     const now = Date.now();

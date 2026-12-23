@@ -217,8 +217,8 @@
     source = currentSource();
     collected = new Map();
     if (append) {
-      const { tweets = [] } = await chrome.storage.local.get("tweets");
-      tweets.forEach((t) => collected.set(t.url, t));
+      const { tweets = [], settings } = await chrome.storage.local.get(["tweets", "settings"]);
+      pruneTweets(tweets, settings?.keepDays).forEach((t) => collected.set(t.url, t));
     }
     const startCount = collected.size;
     let stale = 0;

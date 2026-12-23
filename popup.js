@@ -18,7 +18,7 @@ async function send(tab, msg) {
     return await chrome.tabs.sendMessage(tab.id, msg);
   } catch {
     // 擴充功能剛安裝時，已開著的分頁還沒有內容腳本：補注入一次
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["retention.js", "content.js"] });
     return await chrome.tabs.sendMessage(tab.id, msg);
   }
 }
@@ -34,7 +34,7 @@ function render({ status, tweets = [] }) {
   const running = status.state === "running";
   el.innerHTML = "";
   const line = document.createElement("div");
-  line.textContent = `${STATE_TEXT[status.state] || status.state}　本次 ${got} / ${status.target} 則，共 ${status.count} 則`;
+  line.textContent = `${STATE_TEXT[status.state] || status.state}　本次新增 ${got} / ${status.target} 則（目前共存 ${tweets.length} 則）`;
   el.append(line);
   if (running) {
     const p = document.createElement("progress");
@@ -46,11 +46,45 @@ function render({ status, tweets = [] }) {
   $("stop").disabled = !running;
 }
 
+// ---------- 設定：改了就存，下次打開沿用 ----------
+function readSettings() {
+  return {
+    maxTweets: Math.max(10, +$("max").value || 100),
+    delay: Math.max(600, +$("delay").value || 1500),
+    append: $("append").checked,
+    keepDays: normalizeKeepDays($("keepDays").value),
+  };
+}
+
+function showSettings(s) {
+  $("max").value = s.maxTweets;
+  $("delay").value = s.delay;
+  $("append").checked = s.append;
+  $("keepDays").value = s.keepDays;
+  $("keepHint").textContent = s.keepDays === 0
+    ? "永久保留，不自動刪除"
+    : `超過 ${s.keepDays} 天沒再捲到的推文會自動刪除（填 0 = 永久保留）`;
+}
+
+async function saveSettings() {
+  const settings = readSettings();
+  showSettings(settings);
+  await chrome.storage.local.set({ settings });
+  return settings;
+}
+
+async function loadSettings() {
+  const { settings } = await chrome.storage.local.get("settings");
+  showSettings({ ...readSettings(), ...settings });
+}
+["max", "delay", "append", "keepDays"].forEach((id) => ($(id).onchange = saveSettings));
+
 async function refresh() {
   render(await chrome.storage.local.get(["status", "tweets"]));
 }
 
 $("start").onclick = async () => {
+  const options = await saveSettings();
   const tab = await getXTab();
   if (!tab) {
     $("status").textContent = "請先切到 x.com 的分頁再按開始。";
@@ -58,11 +92,7 @@ $("start").onclick = async () => {
   }
   await send(tab, {
     type: "start",
-    options: {
-      maxTweets: Math.max(10, +$("max").value || 100),
-      delay: Math.max(600, +$("delay").value || 1500),
-      append: $("append").checked,
-    },
+    options,
   });
 };
 
@@ -80,4 +110,5 @@ $("clear").onclick = async () => {
 };
 
 chrome.storage.onChanged.addListener((_c, area) => area === "local" && refresh());
+loadSettings();
 refresh();
