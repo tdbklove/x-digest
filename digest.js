@@ -463,6 +463,10 @@ function tweetTooltip(t) {
   return lines.join("\n");
 }
 
+// 到 X 上的原貼文，方便按讚、收藏或回覆（轉發的貼文也是連到原文）
+const openLink = (t) =>
+  h("a", { class: "open-link", href: t.url, target: "_blank", rel: "noopener", title: "開啟原貼文，可以按讚、收藏或回覆" }, "在 X 開啟");
+
 function renderTweet(t, { compact = false } = {}) {
   return h("article", { class: "tweet" },
     contextLine(t)
@@ -477,8 +481,7 @@ function renderTweet(t, { compact = false } = {}) {
         compact ? null : h("span", { class: "name" }, t.name),
         compact ? null : h("a", { class: "handle", href: `https://x.com/${t.handle.slice(1)}`, target: "_blank" }, t.handle),
         h("a", { class: "time", href: t.url, target: "_blank", rel: "noopener", title: tweetTooltip(t) }, "· " + relTime(t.time)),
-        translateButton(t),
-        downloadButton(t)
+        h("span", { class: "tweet-actions" }, translateButton(t), downloadButton(t), openLink(t))
       ),
       t.text ? h("p", { class: "text" }, richText(t.text)) : null,
       t.quoteText ? h("div", { class: "quote" }, richText(t.quoteText)) : null,
@@ -516,7 +519,7 @@ function renderGallery(list) {
     t.images.forEach((src) =>
       figs.push(h("figure", {},
         h("img", { src, loading: "lazy", alt: "", onclick: () => openLightbox(src) }),
-        h("figcaption", {}, h("a", { href: t.url, target: "_blank", rel: "noopener" }, t.name), " ", caption)))
+        h("figcaption", {}, h("a", { href: t.url, target: "_blank", rel: "noopener" }, t.name), " ", caption), openLink(t)))
     );
     t.videos.forEach((v) =>
       figs.push(h("figure", {},
@@ -525,7 +528,7 @@ function renderGallery(list) {
           src: v.poster || "", loading: "lazy", alt: "",
           onclick: () => (v.src ? openLightbox(v.src, true) : window.open(t.url, "_blank")),
         }),
-        h("figcaption", {}, h("a", { href: t.url, target: "_blank", rel: "noopener" }, t.name), " ", caption)))
+        h("figcaption", {}, h("a", { href: t.url, target: "_blank", rel: "noopener" }, t.name), " ", caption), openLink(t)))
     );
   });
   if (!figs.length) return h("p", { class: "empty" }, "這個篩選條件下沒有圖片或影片。");
