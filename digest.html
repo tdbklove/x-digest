@@ -7,43 +7,85 @@
 <link rel="stylesheet" href="digest.css">
 </head>
 <body>
-<header>
-  <div class="bar">
-    <h1>X 河道摘要</h1>
-    <div id="stats" class="stats"></div>
-    <div class="actions">
-      <button id="dlAll" title="下載目前篩選出的推文裡所有原尺寸圖片與影片">⬇ 下載媒體</button>
-      <button id="autoTr" title="用 Chrome 內建翻譯，在你的電腦上翻譯，不會上傳">🌐 全部翻成中文</button>
-      <button id="exportMd">匯出 Markdown</button>
-      <button id="exportJson">匯出 JSON</button>
+<div class="app">
+  <aside id="panel" aria-label="篩選與工具">
+    <div class="brand">
+      <h1>X 河道摘要</h1>
+      <p id="stats"></p>
     </div>
-  </div>
-  <div class="bar controls">
-    <div class="tabs" id="filters">
-      <button data-f="all" class="on">全部</button>
-      <button data-f="latest" title="只看最近一次按「開始蒐集」時在畫面上出現的推文">最近一次蒐集</button>
-      <button data-f="media">有圖片</button>
-      <button data-f="video">有影片</button>
-      <button data-f="text">純文字</button>
-      <button data-f="original">排除轉推</button>
-      <button data-f="circle">多位朋友轉發</button>
+
+    <section aria-labelledby="hFilter">
+      <div class="section-head">
+        <h2 id="hFilter">篩選推文</h2>
+        <button id="clearFilters" class="link" hidden>清除篩選</button>
+      </div>
+      <input id="q" type="search" placeholder="搜尋內文或作者" aria-label="搜尋內文或作者">
+
+      <h3 id="gScope">蒐集時間</h3>
+      <div class="options" role="group" aria-labelledby="gScope">
+        <button data-group="scope" data-value="all">全部</button>
+        <button data-group="scope" data-value="latest" title="最近一次按「開始蒐集」時捲到的推文">最近一次</button>
+      </div>
+
+      <h3 id="gType">內容</h3>
+      <div class="options" role="group" aria-labelledby="gType">
+        <button data-group="type" data-value="all">不限</button>
+        <button data-group="type" data-value="image">有圖片</button>
+        <button data-group="type" data-value="video">有影片</button>
+        <button data-group="type" data-value="text">純文字</button>
+      </div>
+
+      <h3 id="gRepost">轉發</h3>
+      <div class="options" role="group" aria-labelledby="gRepost">
+        <button data-group="repost" data-value="all">不限</button>
+        <button data-group="repost" data-value="original">不看轉發</button>
+        <button data-group="repost" data-value="circle" class="wide">2 位以上朋友轉發</button>
+      </div>
+
+      <h3><label for="author">作者</label></h3>
+      <select id="author"></select>
+    </section>
+
+    <section aria-labelledby="hTools">
+      <h2 id="hTools">處理目前顯示的推文</h2>
+
+      <button id="autoTr" class="tool"></button>
+      <p id="trHint" class="hint">在你的電腦上翻譯，不會上傳</p>
+
+      <button id="dlAll" class="tool"></button>
+      <p class="hint">存到「下載/x-digest」，下載過的會略過</p>
+
+      <div class="options">
+        <button id="exportMd" class="tool">匯出 Markdown</button>
+        <button id="exportJson" class="tool">匯出 JSON</button>
+      </div>
+    </section>
+  </aside>
+
+  <div class="content">
+    <div id="toolbar">
+      <div class="toolbar-row">
+        <button id="togglePanel" aria-expanded="false" aria-controls="panel">篩選與工具</button>
+        <p id="resultCount" aria-live="polite"></p>
+        <div class="segmented" id="view" role="group" aria-label="檢視方式">
+          <button data-view="list">清單</button>
+          <button data-view="author">依作者</button>
+          <button data-view="gallery">圖片牆</button>
+        </div>
+        <label class="sort">排序
+          <select id="sort">
+            <option value="new">最新的在前</option>
+            <option value="old">最舊的在前</option>
+            <option value="circle">最多朋友轉發的在前</option>
+          </select>
+        </label>
+      </div>
+      <p id="trStatus" class="status" role="status" hidden></p>
+      <p id="dlStatus" class="status" role="status" hidden></p>
     </div>
-    <input id="q" type="search" placeholder="搜尋文字或作者…">
-    <select id="view">
-      <option value="list">逐則清單</option>
-      <option value="author">依作者分組</option>
-      <option value="gallery">圖片影片牆</option>
-    </select>
-    <select id="sort">
-      <option value="new">新 → 舊</option>
-      <option value="old">舊 → 新</option>
-      <option value="circle">圈子熱度（轉發的朋友數）</option>
-    </select>
+    <main id="main"></main>
   </div>
-  <div id="topAuthors" class="bar chips"></div>
-  <div class="bar status-bar"><div id="trStatus" class="tr-status" hidden></div><div id="dlStatus" class="tr-status" hidden></div></div>
-</header>
-<main id="main"></main>
+</div>
 <div id="lightbox" hidden><img alt=""><video controls></video></div>
 <script src="retention.js"></script>
 <script src="digest.js"></script>

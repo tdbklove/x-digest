@@ -24,17 +24,18 @@ async function send(tab, msg) {
 }
 
 function render({ status, tweets = [] }) {
+  $("open").textContent = tweets.length ? `開啟摘要頁（${tweets.length} 則）` : "開啟摘要頁";
+  // 蒐集時每次捲動都會更新時間；超過 30 秒沒更新，代表分頁被關掉或重新整理了
+  const running = status?.state === "running" && Date.now() - status.updatedAt < 30000;
+  $("start").hidden = running;
+  $("stop").hidden = !running;
   const el = $("status");
-  if (!status) {
-    el.textContent = tweets.length ? `目前已存 ${tweets.length} 則` : "尚未開始";
-    $("start").disabled = false;
-    return;
-  }
+  el.replaceChildren();
+  if (!status) return;
   const got = status.count - (status.startCount || 0);
-  const running = status.state === "running";
-  el.innerHTML = "";
+  const text = status.state === "running" && !running ? "上次蒐集中斷了" : STATE_TEXT[status.state] || status.state;
   const line = document.createElement("div");
-  line.textContent = `${STATE_TEXT[status.state] || status.state}　本次新增 ${got} / ${status.target} 則（目前共存 ${tweets.length} 則）`;
+  line.textContent = `${text}　新增 ${got} / ${status.target} 則`;
   el.append(line);
   if (running) {
     const p = document.createElement("progress");
@@ -42,8 +43,6 @@ function render({ status, tweets = [] }) {
     p.value = got;
     el.append(p);
   }
-  $("start").disabled = running;
-  $("stop").disabled = !running;
 }
 
 // ---------- 設定：改了就存，下次打開沿用 ----------
@@ -60,10 +59,11 @@ function showSettings(s) {
   $("max").value = s.maxTweets;
   $("delay").value = s.delay;
   $("append").checked = s.append;
+  $("appendHint").hidden = s.append;
   $("keepDays").value = s.keepDays;
   $("keepHint").textContent = s.keepDays === 0
-    ? "永久保留，不自動刪除"
-    : `超過 ${s.keepDays} 天沒再捲到的推文會自動刪除（填 0 = 永久保留）`;
+    ? "永久保留，不會自動刪除"
+    : `超過 ${s.keepDays} 天沒再捲到的推文會自動刪除。填 0 就永久保留。`;
 }
 
 async function saveSettings() {
@@ -98,13 +98,17 @@ $("start").onclick = async () => {
 
 $("stop").onclick = async () => {
   const tab = await getXTab();
-  if (tab) await send(tab, { type: "stop" });
+  if (!tab) {
+    $("status").textContent = "請先切到正在蒐集的 X 分頁，再按停止。";
+    return;
+  }
+  await send(tab, { type: "stop" });
 };
 
 $("open").onclick = () => chrome.tabs.create({ url: chrome.runtime.getURL("digest.html") });
 
 $("clear").onclick = async () => {
-  if (!confirm("確定要清除所有已蒐集的推文嗎？")) return;
+  if (!confirm("確定要清除所有已蒐集的推文嗎？清除後無法復原，已下載的圖片和影片不受影響。")) return;
   await chrome.storage.local.remove(["tweets", "status"]);
   refresh();
 };

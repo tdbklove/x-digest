@@ -1,6 +1,7 @@
 // X 河道摘要 — 整理顯示頁
 const $ = (s) => document.querySelector(s);
-const state = { tweets: [], filter: "all", q: "", view: "list", sort: "new", author: "", latestSession: 0 };
+const NO_FILTER = { scope: "all", type: "all", repost: "all", author: "", q: "" };
+const state = { tweets: [], ...NO_FILTER, view: "list", sort: "new", latestSession: 0 };
 
 // ---------- 小工具 ----------
 function h(tag, attrs = {}, ...children) {
@@ -80,19 +81,24 @@ function contextLine(t) {
   return `${names.slice(0, 2).join("、")} 等 ${names.length} 人已轉發`;
 }
 
+// 三組篩選、作者和搜尋可以同時使用；override 用來試算「換成這個選項會有幾則」
+function matches(t, override = {}) {
+  const f = { ...state, ...override };
+  const q = f.q.trim().toLowerCase();
+  if (f.author && t.handle !== f.author) return false;
+  if (f.scope === "latest" && (!f.latestSession || t.session !== f.latestSession)) return false;
+  if (f.type === "image" && !t.images.length) return false;
+  if (f.type === "video" && !t.videos.length) return false;
+  if (f.type === "text" && (t.images.length || t.videos.length)) return false;
+  if (f.repost === "original" && isRetweet(t)) return false;
+  if (f.repost === "circle" && circleCount(t) < 2) return false;
+  return !q || `${t.text} ${t.quoteText} ${t.name} ${t.handle}`.toLowerCase().includes(q);
+}
+const countWith = (override) => state.tweets.filter((t) => matches(t, override)).length;
+const isFiltered = () => Object.keys(NO_FILTER).some((k) => state[k] !== NO_FILTER[k]);
+
 function visible() {
-  const q = state.q.trim().toLowerCase();
-  let list = state.tweets.filter((t) => {
-    if (state.author && t.handle !== state.author) return false;
-    if (state.filter === "media" && !t.images.length) return false;
-    if (state.filter === "video" && !t.videos.length) return false;
-    if (state.filter === "text" && (t.images.length || t.videos.length)) return false;
-    if (state.filter === "original" && isRetweet(t)) return false;
-    if (state.filter === "circle" && circleCount(t) < 2) return false;
-    if (state.filter === "latest" && (!state.latestSession || t.session !== state.latestSession)) return false;
-    if (q && !`${t.text} ${t.quoteText} ${t.name} ${t.handle}`.toLowerCase().includes(q)) return false;
-    return true;
-  });
+  const list = state.tweets.filter((t) => matches(t));
   const byTime = (a, b) => new Date(b.time) - new Date(a.time);
   if (state.sort === "circle") list.sort((a, b) => circleCount(b) - circleCount(a) || byTime(a, b));
   else list.sort((a, b) => (state.sort === "new" ? 1 : -1) * byTime(a, b));
@@ -285,9 +291,8 @@ function setAutoTranslate(on) {
   tr.auto = on;
   tr.failed = false;
   localStorage.setItem("xdigest-autotr", on ? "1" : "0");
-  $("#autoTr").classList.toggle("on", on);
-  if (on) translateVisible();
-  else { tr.shown.clear(); setTrStatus(""); render(); }
+  if (!on) { tr.shown.clear(); setTrStatus(""); }
+  render(); // 開啟時 render 會接著開始翻譯
 }
 
 // ---------- 下載原尺寸圖片與影片 ----------
@@ -391,7 +396,7 @@ async function downloadTweets(tweets) {
   if (!globalThis.chrome?.downloads) { setDlStatus("要在擴充功能裡開啟摘要頁才能下載"); return; }
   dl.running = true;
   dl.cancel = false;
-  $("#dlAll").textContent = "✕ 取消下載";
+  renderTools(visible());
   let files = 0;
   let doneTweets = 0;
   const errors = [];
@@ -419,7 +424,6 @@ async function downloadTweets(tweets) {
   await Promise.all([worker(), worker(), worker()]); // 同時 3 個，避免太快被擋
   await saveDownloaded();
   dl.running = false;
-  $("#dlAll").textContent = "⬇ 下載媒體";
   const head = dl.cancel ? "已取消" : "下載完成";
   setDlStatus(`${head}：存了 ${files} 個檔案到「下載/x-digest」` +
     (errors.length ? `；${errors.length} 則失敗（再按一次會重試）：${errors.slice(0, 3).join("；")}` : ""));
@@ -433,16 +437,21 @@ function downloadButton(t) {
     class: done ? "dl-btn done" : "dl-btn",
     title: done ? "已下載過" : "下載這則的圖片與影片",
     onclick: () => downloadTweets([t]),
-  }, done ? "✓ 已下載" : "⬇");
+  }, done ? "✓ 已下載" : "下載");
 }
 
+const pendingMedia = (list) => ({
+  imgs: list.reduce((n, t) => n + t.images.filter((s) => !dl.done.has(photoKey(s))).length, 0),
+  vids: list.reduce((n, t) => n + t.videos.filter((_, i) => !dl.done.has(videoKey(t, i))).length, 0),
+});
+const mediaText = ({ imgs, vids }) =>
+  [imgs && `${imgs} 張圖片`, vids && `${vids} 部影片`].filter(Boolean).join("、");
+
 $("#dlAll").onclick = () => {
-  if (dl.running) { dl.cancel = true; $("#dlAll").textContent = "取消中…"; return; }
+  if (dl.running) { dl.cancel = true; renderTools(visible()); return; }
   const list = visible().filter((t) => hasMedia(t) && !isDownloaded(t));
-  if (!list.length) { setDlStatus("目前篩選出的推文沒有還沒下載的圖片或影片"); return; }
-  const imgs = list.reduce((n, t) => n + t.images.filter((s) => !dl.done.has(photoKey(s))).length, 0);
-  const vids = list.reduce((n, t) => n + t.videos.filter((_, i) => !dl.done.has(videoKey(t, i))).length, 0);
-  if (!confirm(`要下載目前篩選出的 ${list.length} 則推文中的 ${imgs} 張圖片、${vids} 部影片嗎？\n\n會存到「下載資料夾/x-digest/作者帳號/」，下載過的會自動略過。\n影片是最高畫質，檔案可能比較大。`)) return;
+  if (!list.length) return;
+  if (!confirm(`要下載目前篩選出的 ${list.length} 則推文中的 ${mediaText(pendingMedia(list))}嗎？\n\n會存到「下載資料夾/x-digest/作者帳號/」，下載過的會自動略過。\n影片是最高畫質，檔案可能比較大。`)) return;
   downloadTweets(list);
 };
 
@@ -523,52 +532,89 @@ function renderGallery(list) {
   return h("div", { class: "gallery" }, figs);
 }
 
-function renderStats() {
-  const all = state.tweets;
-  const authors = new Set(all.map((t) => t.handle));
-  const imgs = all.reduce((n, t) => n + t.images.length, 0);
-  const vids = all.reduce((n, t) => n + t.videos.length, 0);
-  const times = all.map((t) => new Date(t.time)).filter((d) => !isNaN(d)).sort((a, b) => a - b);
-  const span = times.length ? `　時間範圍 ${times[0].toLocaleString("zh-TW")} ～ ${times.at(-1).toLocaleString("zh-TW")}` : "";
-  const s = $("#stats");
-  s.replaceChildren(
-    h("b", {}, all.length), " 則推文 · ", h("b", {}, authors.size), " 位作者 · ",
-    h("b", {}, imgs), " 張圖 · ", h("b", {}, vids), " 部影片 · ",
-    h("b", {}, all.filter((t) => circleCount(t) >= 2).length), " 則多位朋友轉發", span
-  );
+const setText = (el, text) => { if (el.textContent !== text) el.textContent = text; };
 
-  // 發文最多的作者，點了就只看他
-  const counts = {};
-  all.forEach((t) => (counts[t.handle] = (counts[t.handle] || 0) + 1));
-  // 只列出現 2 次以上的作者，大家都只有 1 則時就不顯示
-  const top = Object.entries(counts).filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1]).slice(0, 10);
-  const nameOf = (handle) => all.find((t) => t.handle === handle)?.name || handle;
-  $("#topAuthors").replaceChildren(
-    ...(top.length ? [h("span", {}, "最常出現：")] : []),
-    ...top.map(([handle, n]) =>
-      h("button", {
-        class: state.author === handle ? "on" : "",
-        onclick: () => { state.author = state.author === handle ? "" : handle; render(); },
-      }, `${nameOf(handle)} (${n})`)
-    )
-  );
+// 左欄：統計、篩選選項與各選項的則數
+function renderPanel() {
+  const all = state.tweets;
+  const authors = new Map();
+  all.forEach((t) => {
+    const a = authors.get(t.handle) || { name: t.name || t.handle, n: 0 };
+    a.n++;
+    authors.set(t.handle, a);
+  });
+  if (state.author && !authors.has(state.author)) state.author = "";
+  const times = all.map((t) => new Date(t.time)).filter((d) => !isNaN(d)).sort((a, b) => a - b);
+  const day = (d) => d.toLocaleDateString("zh-TW");
+  setText($("#stats"), all.length
+    ? `共 ${all.length} 則，${authors.size} 位作者` + (times.length ? `，發文時間 ${day(times[0])} 到 ${day(times.at(-1))}` : "")
+    : "還沒有推文");
+
+  document.querySelectorAll("[data-group]").forEach((b) => {
+    const { group, value } = b.dataset;
+    b.setAttribute("aria-pressed", String(state[group] === value));
+    let n = b.querySelector(".n");
+    if (!n) b.append((n = h("span", { class: "n" })));
+    setText(n, String(countWith({ [group]: value })));
+  });
+  $("#clearFilters").hidden = !isFiltered();
+
+  // 名單有變才重建，免得選單打開到一半被關掉
+  const sel = $("#author");
+  const options = [["", "所有作者"], ...[...authors].sort((a, b) => b[1].n - a[1].n).map(([k, a]) => [k, `${a.name}（${a.n}）`])];
+  const signature = JSON.stringify(options);
+  if (sel.dataset.signature !== signature) {
+    sel.replaceChildren(...options.map(([value, label]) => h("option", { value }, label)));
+    sel.dataset.signature = signature;
+  }
+  sel.value = state.author;
+}
+
+// 左欄下半：按鈕直接寫出會處理多少東西，都只針對目前顯示的推文
+function renderTools(list) {
+  const trBtn = $("#autoTr");
+  const foreign = list.filter(needsTranslate).length;
+  trBtn.setAttribute("aria-pressed", String(tr.supported && tr.auto));
+  trBtn.disabled = !tr.supported || (!tr.auto && !foreign);
+  setText(trBtn, tr.auto && tr.supported ? "關閉翻譯，顯示原文" : foreign ? `翻譯 ${foreign} 則外文推文` : "沒有外文推文可翻譯");
+  if (!tr.supported) {
+    setText(trBtn, "無法翻譯");
+    setText($("#trHint"), "需要 Chrome 138 以上的桌面版");
+  }
+
+  const dlBtn = $("#dlAll");
+  const media = mediaText(pendingMedia(list));
+  dlBtn.disabled = dl.running ? dl.cancel : !media;
+  setText(dlBtn, dl.running ? (dl.cancel ? "取消中…" : "取消下載")
+    : media ? `下載 ${media}` : list.some(hasMedia) ? "圖片與影片都下載過了" : "沒有圖片或影片可下載");
+
+  $("#exportMd").disabled = $("#exportJson").disabled = !list.length;
+}
+
+function renderToolbar(list) {
+  setText($("#resultCount"), isFiltered() ? `顯示 ${list.length} 則，共 ${state.tweets.length} 則` : `顯示全部 ${list.length} 則`);
+  document.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-pressed", String(state.view === b.dataset.view)));
 }
 
 function render() {
-  renderStats();
+  renderPanel();
+  const list = visible();
+  renderTools(list);
+  renderToolbar(list);
   const main = $("#main");
   if (!state.tweets.length) {
-    main.replaceChildren(h("p", { class: "empty" }, "還沒有資料。到 x.com 打開河道，點擴充功能圖示按「開始蒐集」。"));
+    main.replaceChildren(h("p", { class: "empty" }, "還沒有推文。到 x.com 打開河道，點擴充功能圖示，再按「開始蒐集」。"));
     return;
   }
-  const list = visible();
   if (!list.length) {
-    main.replaceChildren(h("p", { class: "empty" }, "沒有符合條件的推文。"));
+    main.replaceChildren(h("div", { class: "empty" },
+      h("p", {}, "沒有符合篩選條件的推文。"),
+      h("button", { class: "link", onclick: clearFilters }, "清除篩選")));
     return;
   }
   const view = state.view === "author" ? renderByAuthor(list) : state.view === "gallery" ? renderGallery(list) : renderList(list);
   main.replaceChildren(view);
-  if (tr.auto) translateVisible();
+  if (tr.auto && tr.supported) translateVisible();
 }
 
 // ---------- 匯出 ----------
@@ -595,22 +641,44 @@ $("#exportMd").onclick = () => {
 };
 
 // ---------- 控制項 ----------
-$("#filters").onclick = (e) => {
-  const b = e.target.closest("button");
-  if (!b) return;
-  state.filter = b.dataset.f;
-  document.querySelectorAll("#filters button").forEach((x) => x.classList.toggle("on", x === b));
+// 換條件後回到最上面，從第一則開始看
+function applyAndScrollTop(change) {
+  Object.assign(state, change);
   render();
-};
-let qTimer;
-$("#q").oninput = (e) => { clearTimeout(qTimer); qTimer = setTimeout(() => { state.q = e.target.value; render(); }, 200); };
-if (tr.supported) {
-  $("#autoTr").classList.toggle("on", tr.auto);
-  $("#autoTr").onclick = () => setAutoTranslate(!tr.auto);
-} else {
-  $("#autoTr").hidden = true; // Chrome 太舊（138 以前）就不顯示翻譯功能
+  window.scrollTo(0, 0);
 }
-$("#view").onchange = (e) => { state.view = e.target.value; render(); };
+let qTimer;
+function clearFilters() {
+  clearTimeout(qTimer);
+  $("#q").value = "";
+  applyAndScrollTop(NO_FILTER);
+}
+document.querySelectorAll("[data-group]").forEach((b) => {
+  b.onclick = () => applyAndScrollTop({ [b.dataset.group]: b.dataset.value });
+});
+document.querySelectorAll("[data-view]").forEach((b) => {
+  b.onclick = () => applyAndScrollTop({ view: b.dataset.view });
+});
+$("#author").onchange = (e) => applyAndScrollTop({ author: e.target.value });
+$("#q").oninput = (e) => {
+  clearTimeout(qTimer);
+  qTimer = setTimeout(() => applyAndScrollTop({ q: e.target.value }), 200);
+};
+$("#clearFilters").onclick = clearFilters;
+$("#autoTr").onclick = () => setAutoTranslate(!tr.auto);
+
+// 視窗較窄時，左欄收起來，用按鈕展開
+$("#togglePanel").onclick = () => {
+  const open = $("#panel").classList.toggle("open");
+  $("#togglePanel").setAttribute("aria-expanded", String(open));
+  setText($("#togglePanel"), open ? "收起篩選與工具" : "篩選與工具");
+  if (open) window.scrollTo(0, 0);
+};
+// 「依作者」的作者名稱要貼在工具列下方，工具列高度會隨狀態訊息改變
+new ResizeObserver(() =>
+  document.documentElement.style.setProperty("--toolbar-h", `${$("#toolbar").offsetHeight}px`)
+).observe($("#toolbar"));
+
 // 記住排序方式，下次打開摘要頁沿用
 state.sort = localStorage.getItem("xdigest-sort") || "new";
 $("#sort").value = state.sort;
@@ -618,6 +686,7 @@ $("#sort").onchange = (e) => {
   state.sort = e.target.value;
   localStorage.setItem("xdigest-sort", state.sort);
   render();
+  window.scrollTo(0, 0);
 };
 
 // ---------- 載入資料 ----------
