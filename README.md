@@ -35,6 +35,30 @@
   - 敏感內容、私人帳號或已刪除的推文查不到影片網址，只會下載圖片
 - 匯出 Markdown 或 JSON（可以丟給 Claude 幫你做重點摘要）
 
+## 程式怎麼讀
+資料的流向是：`popup.js` 按下開始 → `content.js` 在 X 頁面蒐集並存檔 → `digest.html` 讀出來顯示。
+
+| 檔案 | 負責什麼 |
+| --- | --- |
+| `manifest.json` | 擴充功能的設定：名稱、權限、要載入哪些檔案 |
+| `popup.html`、`popup.js` | 點圖示出現的控制面板 |
+| `content.js` | 在 X 頁面上自動捲動、讀取推文 |
+| `shared.js` | 大家共用的規則，例如保留天數 |
+| `digest.html`、`digest.css` | 摘要頁的結構和樣式 |
+| `digest/main.js` | 摘要頁的起點：綁定按鈕、載入推文 |
+| `digest/filter.js` | 篩選和排序 |
+| `digest/page-view.js` | 畫左欄、工具列，`render()` 在這裡 |
+| `digest/tweet-view.js` | 畫一則推文，以及清單、依作者、圖片牆 |
+| `digest/translate.js` | 翻譯 |
+| `digest/download.js` | 下載圖片和影片 |
+| `digest/export.js` | 匯出 Markdown 和 JSON |
+| `digest/helpers.js` | 共用小工具，例如 `createElement()` |
+| `digest/demo-data.js` | 直接用瀏覽器打開 `digest.html` 時的示範資料 |
+
+建議從 `popup.js` 開始讀，再讀 `digest/filter.js` 和 `digest/page-view.js`，最後讀 `content.js`。
+
+摘要頁的運作方式只有一個原則：**先改 `state` 的資料，再呼叫 `render()` 重畫畫面**。
+
 ## 限制
 - 資料只存在你自己電腦的 Chrome 裡（`chrome.storage.local`），不會上傳到任何地方。
 - X 的影片多半是串流（`blob:` 網址），離開頁面就無法播放，所以摘要頁只顯示封面，點了會回到 X 原文播放；GIF 類的影片可以直接播。

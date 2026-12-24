@@ -1,252 +1,397 @@
-// X 河道摘要 — 內容腳本：在 x.com 頁面上自動捲動並擷取推文
+// 蒐集程式：在 x.com 頁面上執行，自動往下捲並把看到的推文記下來
+//
+// 流程：控制面板按「開始蒐集」→ collectTweets() → 重複「讀取畫面上的推文 → 存檔 → 往下捲」
+
+// 最外面這層 (() => { ... })() 會立刻執行，並讓裡面的變數不會和其他程式撞名
 (() => {
+  // 這個檔案可能被載入兩次，第二次就直接結束，避免同時有兩個在捲動
   if (window.__xDigestLoaded) return;
   window.__xDigestLoaded = true;
 
-  let running = false;
-  let collected = new Map(); // key: 推文網址 → 推文資料
+  const MIN_VISIBLE_PIXELS = 60; // 推文至少要露出這麼多才算看到
+  const MAX_EMPTY_SCROLLS = 8; // 連續捲幾次都沒有新推文就停止
 
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const jitter = (ms) => ms + Math.floor(Math.random() * ms * 0.4);
+  let isRunning = false;
+  let collectedTweets = new Map(); // 推文網址 → 推文資料；用網址當 key 就不會重複
+  let session = 0; // 這次蒐集的編號（用開始時間當編號）
+  let source = ""; // 從哪個頁面蒐集的，例如「/home · 追蹤中」
 
-  // 把圖片網址換成較大尺寸
-  function largeImage(src) {
-    try {
-      const u = new URL(src);
-      if (u.hostname.includes("pbs.twimg.com") && u.searchParams.has("name")) {
-        u.searchParams.set("name", "large");
-      }
-      return u.toString();
-    } catch {
-      return src;
-    }
+  // ---------- 小工具 ----------
+
+  // 等待一段時間，用法：await sleep(1000)
+  function sleep(milliseconds) {
+    return new Promise((resolve) => setTimeout(resolve, milliseconds));
   }
 
-  function textOf(el) {
-    if (!el) return "";
-    // 保留 emoji（X 用 <img alt="😀"> 呈現）與換行
-    let out = "";
-    el.childNodes.forEach(function walk(node) {
-      if (node.nodeType === Node.TEXT_NODE) out += node.textContent;
-      else if (node.nodeName === "IMG") out += node.alt || "";
-      else if (node.nodeName === "BR") out += "\n";
-      else node.childNodes.forEach(walk);
-    });
-    return out.trim();
-  }
-
-  function parseMetrics(article) {
-    const group =
-      article.querySelector('[id$="-counts"][aria-label]') ||
-      article.querySelector('[role="group"][aria-label]:not([aria-label="影片"])');
-    return group ? group.getAttribute("aria-label") : "";
-  }
-
-  // 推文 ID（Snowflake）本身就含有發文時間：(id >> 22) + 2010-11-04 的毫秒數
-  function timeFromStatusId(url) {
-    const m = url.match(/\/status\/(\d+)/);
-    if (!m) return "";
-    try {
-      const ms = Number((BigInt(m[1]) >> 22n) + 1288834974657n);
-      return new Date(ms).toISOString();
-    } catch {
-      return "";
-    }
-  }
-
-  // X 在 2026 年改版：拿掉了 data-testid 和 <time>，改成 id 結尾為
-  // -author / -time / -text / -attachments / -counts / -social 的區塊。
-  // 這裡兩種寫法都支援：新版優先，找不到再用舊版選擇器。
-  const REPOST_RE = /\s*(已轉發|已轉貼|已轉推|轉發了|轉推了|reposted|retweeted)\s*$/i;
-
-  function mergeReposters(a = [], b = []) {
-    const out = [...a];
-    b.forEach((r) => {
-      const key = r.handle || r.name;
-      if (!out.some((x) => (x.handle || x.name) === key)) out.push(r);
-    });
-    return out;
-  }
-
-  const pick = (root, ...selectors) => {
-    for (const s of selectors) {
-      const el = root.querySelector(s);
-      if (el) return el;
+  // 依序嘗試多個選擇器，回傳第一個找到的元素
+  // X 改版後網頁結構不同，所以很多地方要同時準備新版和舊版的選擇器
+  function findFirst(parent, selectors) {
+    for (const selector of selectors) {
+      const element = parent.querySelector(selector);
+      if (element !== null) return element;
     }
     return null;
-  };
+  }
 
-  function parseTweet(article) {
-    const timeEl = article.querySelector("time");
-    const link =
-      article.querySelector('a[id$="-time"][href*="/status/"]') ||
-      timeEl?.closest('a[href*="/status/"]');
-    if (!link) return null; // 廣告或特殊卡片沒有時間連結，略過
-    const url = new URL(link.getAttribute("href"), location.origin).toString();
+  // 取出元素裡的文字。不直接用 textContent，是因為 X 的表情符號是圖片，會漏掉
+  function getText(element) {
+    if (!element) return "";
 
-    const userBlock = pick(article, '[id$="-author"]', '[data-testid="User-Name"]');
-    let name = "";
-    let handle = "";
-    if (userBlock) {
-      const spans = [...userBlock.querySelectorAll("span, div")].map((s) => s.textContent.trim());
-      handle = spans.find((s) => /^@\w+$/.test(s)) || "";
-      const nameLink = userBlock.querySelector("a");
-      name = nameLink ? textOf(nameLink) : spans[0] || "";
+    let text = "";
+    for (const node of element.childNodes) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        text += node.textContent;
+      } else if (node.nodeName === "IMG") {
+        text += node.alt || ""; // 表情符號寫在圖片的 alt 裡
+      } else if (node.nodeName === "BR") {
+        text += "\n";
+      } else {
+        text += getText(node); // 裡面還有別的元素，就用同一個函式繼續往內找
+      }
     }
-    if (!handle) handle = "@" + (url.match(/x\.com\/([^/]+)\/status/)?.[1] || "");
-    const avatar =
-      pick(article, "[data-post-avatar] img", '[data-testid="Tweet-User-Avatar"] img', 'img[src*="profile_images"]')
-        ?.src || "";
+    return text;
+  }
 
-    // 主文與引用推文可能各有一段文字，第一段是主文
-    const textEls = article.querySelectorAll('[id$="-text"], [data-testid="tweetText"]');
-    const text = textOf(textEls[0]);
-    const quoteText = textEls.length > 1 ? textOf(textEls[1]) : "";
+  function getTrimmedText(element) {
+    return getText(element).trim();
+  }
 
-    const mediaRoot = pick(article, '[id$="-attachments"]') || article;
-    const images = [...mediaRoot.querySelectorAll('[data-testid="tweetPhoto"] img, img[src*="pbs.twimg.com/media"]')]
-      .map((img) => img.src)
-      .filter((s) => s && s.includes("pbs.twimg.com/media"))
-      .map(largeImage);
+  // ---------- 讀取一則推文的各個部分 ----------
+  // 選擇器說明：[id$="-text"] 是「id 結尾為 -text」的元素（X 新版），
+  // [data-testid="..."] 是 X 舊版的寫法
 
-    const videos = [...article.querySelectorAll("video")].map((v) => {
-      const src = v.currentSrc || v.src || v.querySelector("source")?.src || "";
-      return {
-        poster: v.poster || "",
-        // blob: 網址離開頁面就失效，只保留可直接播放的 mp4（例如 GIF）
-        src: src && !src.startsWith("blob:") ? src : "",
-      };
-    });
+  // 推文 ID 裡面藏著發文時間：去掉最後 22 個位元，再加上 X 規定的起算時間
+  // 數字太大，一般的數字會不準，所以用 BigInt（數字後面加 n）
+  function getTimeFromUrl(url) {
+    const match = url.match(/\/status\/(\d+)/);
+    if (match === null) return "";
+    const milliseconds = (BigInt(match[1]) >> 22n) + 1288834974657n;
+    return new Date(Number(milliseconds)).toISOString();
+  }
 
-    // 連結預覽卡片：舊版有 card.wrapper；新版就找附件區裡指向外部的連結
-    const card = article.querySelector('[data-testid="card.wrapper"]');
-    const cardA =
-      card?.querySelector("a[href]") ||
-      (mediaRoot !== article ? mediaRoot.querySelector('a[href^="http"]:not([href*="x.com"])') : null);
-    const cardLink = cardA?.href || "";
-    const cardImage = (card || cardA)?.querySelector("img")?.src || "";
-
-    const social = pick(article, '[id$="-social"]', '[data-testid="socialContext"]');
-    const context = social ? textOf(social) : "";
-
-    // 轉發者：社群提示列寫著「某某 已轉發」時，記下是誰轉的
-    const reposters = [];
-    if (social && REPOST_RE.test(context)) {
-      const a = social.querySelector('a[href^="/"]') || social.closest('a[href^="/"]');
-      const slug = a?.getAttribute("href").split("/")[1] || "";
-      const who = context.replace(REPOST_RE, "").trim();
-      reposters.push({ name: who || slug, handle: slug ? "@" + slug : "" });
+  function readTweetUrl(article) {
+    let link = article.querySelector('a[id$="-time"][href*="/status/"]');
+    if (link === null) {
+      const oldTime = article.querySelector("time");
+      if (oldTime !== null) {
+        link = oldTime.closest('a[href*="/status/"]');
+      }
     }
+    if (link === null) return "";
+    return link.href;
+  }
+
+  function readTime(article, url) {
+    const oldTime = article.querySelector("time");
+    if (oldTime !== null && oldTime.getAttribute("datetime")) {
+      return oldTime.getAttribute("datetime");
+    }
+    return getTimeFromUrl(url);
+  }
+
+  function readAuthor(article, url) {
+    const author = { name: "", handle: "", avatar: "" };
+
+    const block = findFirst(article, ['[id$="-author"]', '[data-testid="User-Name"]']);
+    if (block !== null) {
+      const texts = [...block.querySelectorAll("span, div")].map((element) => element.textContent.trim());
+      author.handle = texts.find((text) => /^@\w+$/.test(text)) || ""; // 找出像 @NASA 的文字
+
+      const nameLink = block.querySelector("a");
+      if (nameLink !== null) {
+        author.name = getTrimmedText(nameLink);
+      } else {
+        author.name = texts[0] || "";
+      }
+    }
+
+    if (author.handle === "") {
+      // 找不到帳號就從網址取：https://x.com/NASA/status/123 用 / 切開，第 4 段是 NASA
+      author.handle = `@${url.split("/")[3]}`;
+    }
+
+    const avatar = findFirst(article, [
+      "[data-post-avatar] img",
+      '[data-testid="Tweet-User-Avatar"] img',
+      'img[src*="profile_images"]',
+    ]);
+    if (avatar !== null) {
+      author.avatar = avatar.src;
+    }
+    return author;
+  }
+
+  function readImages(attachments) {
+    const urls = [];
+    for (const image of attachments.querySelectorAll('img[src*="pbs.twimg.com/media"]')) {
+      const url = new URL(image.src);
+      if (url.searchParams.has("name")) {
+        url.searchParams.set("name", "large"); // 換成比較大的尺寸
+      }
+      if (!urls.includes(url.toString())) {
+        urls.push(url.toString());
+      }
+    }
+    return urls;
+  }
+
+  function readVideos(article) {
+    const videos = [];
+    for (const video of article.querySelectorAll("video")) {
+      const sourceElement = video.querySelector("source");
+      let url = video.currentSrc || video.src;
+      if (!url && sourceElement !== null) {
+        url = sourceElement.src;
+      }
+      // blob: 開頭的網址離開頁面就失效，存了也沒用
+      if (url.startsWith("blob:")) {
+        url = "";
+      }
+      videos.push({ poster: video.poster, src: url });
+    }
+    return videos;
+  }
+
+  // 連結預覽卡片（貼網址時出現的那種），沒有就回傳 null
+  function readLinkCard(article, attachments) {
+    const oldCard = article.querySelector('[data-testid="card.wrapper"]');
+    let link = null;
+    if (oldCard !== null) {
+      link = oldCard.querySelector("a[href]");
+    }
+    if (link === null && attachments !== article) {
+      link = attachments.querySelector('a[href^="http"]:not([href*="x.com"])'); // 連到 X 以外的連結
+    }
+    if (link === null) return null;
+
+    const image = (oldCard || link).querySelector("img");
+    return { url: link.href, image: image === null ? "" : image.src };
+  }
+
+  // 推文上方的小字，例如「小明 已轉發」
+  function findContextElement(article) {
+    return findFirst(article, ['[id$="-social"]', '[data-testid="socialContext"]']);
+  }
+
+  function readContext(article) {
+    const text = getTrimmedText(findContextElement(article));
+    if (text === "已釘選" || text === "Pinned") return "";
+    return text;
+  }
+
+  // 是誰轉發的。回傳陣列，因為之後可能會加上其他也轉發的朋友
+  function readReposters(article) {
+    const context = readContext(article);
+    if (!REPOST_PATTERN.test(context)) return [];
+
+    const element = findContextElement(article);
+    const link = element.querySelector('a[href^="/"]') || element.closest('a[href^="/"]');
+    let account = "";
+    if (link !== null) {
+      account = link.getAttribute("href").split("/")[1]; // "/ming" 用 / 切開，第 2 段是 ming
+    }
+
+    const name = context.replace(REPOST_PATTERN, "").trim();
+    return [{ name: name || account, handle: account === "" ? "" : `@${account}` }];
+  }
+
+  // 回覆、轉貼、喜歡的數量
+  function readMetrics(article) {
+    const element = findFirst(article, [
+      '[id$="-counts"][aria-label]',
+      '[role="group"][aria-label]:not([aria-label="影片"])',
+    ]);
+    if (element === null) return "";
+    return element.getAttribute("aria-label");
+  }
+
+  // ---------- 讀取整則推文 ----------
+
+  function readTweet(article) {
+    const url = readTweetUrl(article);
+    if (url === "") return null; // 廣告沒有時間連結，略過
+
+    const author = readAuthor(article, url);
+    // 第一段文字是推文本身，第二段是被引用的推文
+    const textElements = article.querySelectorAll('[id$="-text"], [data-testid="tweetText"]');
+    const attachments = article.querySelector('[id$="-attachments"]') || article;
 
     return {
-      url,
-      name,
-      handle,
-      avatar,
-      time: timeEl?.getAttribute("datetime") || timeFromStatusId(url),
-      text,
-      quoteText,
-      images: [...new Set(images)],
-      videos,
-      card: cardLink ? { url: cardLink, image: cardImage } : null,
-      context: context === "已釘選" || context === "Pinned" ? "" : context, // 例如「某某 已轉發」
-      reposters,
-      metrics: parseMetrics(article),
+      url: url,
+      name: author.name,
+      handle: author.handle,
+      avatar: author.avatar,
+      time: readTime(article, url),
+      text: getTrimmedText(textElements[0]),
+      quoteText: getTrimmedText(textElements[1]),
+      images: readImages(attachments),
+      videos: readVideos(article),
+      card: readLinkCard(article, attachments),
+      context: readContext(article),
+      reposters: readReposters(article),
+      metrics: readMetrics(article),
       collectedAt: Date.now(),
+      session: session,
+      source: source,
     };
   }
 
-  // 這次蒐集的批次編號與來源頁面（例如「/home · 追蹤中」），讓摘要頁能分辨新舊資料
-  let session = 0;
-  let source = "";
-  function currentSource() {
-    const tab = document.querySelector('[role="tab"][aria-selected="true"]');
-    const label = tab ? textOf(tab).trim() : "";
-    return label ? `${location.pathname} · ${label}` : location.pathname;
-  }
-
-  // 只收「真的出現在畫面上」的推文：X 會先把畫面上下方還沒捲到的推文放進網頁，
-  // 也可能把沒在看的分頁內容藏在網頁裡，這些都不算。
-  const MIN_VISIBLE_PX = 60;
+  // 推文是不是真的出現在畫面上。X 會先載入還沒捲到的推文，那些不能算
   function isOnScreen(article) {
-    if (article.checkVisibility && !article.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
-    const r = article.getBoundingClientRect();
-    if (r.width === 0 || r.height === 0) return false;
-    const visible = Math.min(r.bottom, window.innerHeight) - Math.max(r.top, 0);
-    return visible >= Math.min(MIN_VISIBLE_PX, r.height);
+    const isVisible = article.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+    if (!isVisible) return false;
+
+    const box = article.getBoundingClientRect(); // 推文在畫面上的位置和大小
+    if (box.width === 0 || box.height === 0) return false;
+
+    const visibleTop = Math.max(box.top, 0);
+    const visibleBottom = Math.min(box.bottom, window.innerHeight);
+    const visibleHeight = visibleBottom - visibleTop;
+    return visibleHeight >= Math.min(MIN_VISIBLE_PIXELS, box.height);
   }
 
-  function harvest() {
-    let added = 0;
-    document.querySelectorAll("article").forEach((article) => {
-      if (article.parentElement?.closest("article")) return; // 引用推文內嵌的 article 交給外層處理
-      if (!isOnScreen(article)) return;
-      const parsed = parseTweet(article);
-      if (!parsed) return;
-      const t = { ...parsed, session, source };
-      const prev = collected.get(t.url);
-      if (!prev) {
-        collected.set(t.url, t);
-        added++;
-        return;
+  // ---------- 合併重複的推文 ----------
+
+  // 把兩份轉發者名單合在一起，同一個人只留一次
+  function mergeReposters(oldList, newList) {
+    const merged = [...oldList];
+    for (const person of newList) {
+      const alreadyExists = merged.some((other) => {
+        return (other.handle || other.name) === (person.handle || person.name);
+      });
+      if (!alreadyExists) merged.push(person);
+    }
+    return merged;
+  }
+
+  function countMedia(tweet) {
+    return tweet.images.length + tweet.videos.length;
+  }
+
+  // 同一則推文又出現時，把新舊資料合成一份
+  function mergeTweets(oldTweet, newTweet) {
+    let merged = { ...oldTweet };
+    // 圖片和影片有時比較晚載入，新的比較完整就用新的
+    if (countMedia(newTweet) > countMedia(oldTweet)) {
+      merged = { ...newTweet };
+      merged.collectedAt = oldTweet.collectedAt;
+      merged.context = oldTweet.context || newTweet.context;
+    }
+    merged.reposters = mergeReposters(oldTweet.reposters || [], newTweet.reposters);
+    merged.session = newTweet.session; // 以前蒐集過、這次又看到，就算進這次
+    merged.source = newTweet.source;
+    return merged;
+  }
+
+  // 讀取目前畫面上的所有推文，回傳新增了幾則
+  function readTweetsOnScreen() {
+    let newCount = 0;
+    for (const article of document.querySelectorAll("article")) {
+      // article 裡面的 article 是被引用的推文，跟著外層一起讀就好
+      const isInsideAnother = article.parentElement.closest("article") !== null;
+      if (isInsideAnother || !isOnScreen(article)) continue;
+
+      const tweet = readTweet(article);
+      if (tweet === null) continue;
+
+      const oldTweet = collectedTweets.get(tweet.url);
+      if (oldTweet === undefined) {
+        collectedTweets.set(tweet.url, tweet);
+        newCount++;
+      } else {
+        collectedTweets.set(tweet.url, mergeTweets(oldTweet, tweet));
       }
-      // 同一則貼文又出現：可能是另一位朋友轉發的，把轉發者合併起來
-      const reposters = mergeReposters(prev.reposters, t.reposters);
-      // 影片海報常常晚一點才載入，遇到資料更完整的版本就覆蓋
-      const base =
-        t.images.length + t.videos.length > prev.images.length + prev.videos.length
-          ? { ...t, collectedAt: prev.collectedAt, context: prev.context || t.context }
-          : prev;
-      // 以前蒐集過、這次又看到：算進這次的批次
-      collected.set(t.url, { ...base, reposters, session, source: prev.session === session ? base.source : source });
-    });
-    return added;
+    }
+    return newCount;
   }
 
-  async function save(status) {
+  // ---------- 蒐集流程 ----------
+
+  // 記錄是從哪個頁面、哪個分頁蒐集的
+  function getSource() {
+    const tab = document.querySelector('[role="tab"][aria-selected="true"]');
+    const tabName = getTrimmedText(tab);
+    if (tabName === "") return location.pathname;
+    return `${location.pathname} · ${tabName}`;
+  }
+
+  // 載入以前蒐集的推文，順便去掉過期的
+  async function loadSavedTweets() {
+    const saved = await chrome.storage.local.get(["tweets", "settings"]);
+    const settings = saved.settings || {};
+    for (const tweet of pruneTweets(saved.tweets || [], settings.keepDays)) {
+      collectedTweets.set(tweet.url, tweet);
+    }
+  }
+
+  // 存檔。控制面板和摘要頁會讀取這些資料
+  async function saveProgress(stateName, target, startCount) {
     await chrome.storage.local.set({
-      tweets: [...collected.values()],
-      status: { ...status, count: collected.size, updatedAt: Date.now(), page: location.href, session },
+      tweets: [...collectedTweets.values()],
+      status: {
+        state: stateName, // running 蒐集中、done 完成、stopped 手動停止、no-more 沒有新推文
+        target: target,
+        startCount: startCount,
+        count: collectedTweets.size,
+        updatedAt: Date.now(),
+        page: location.href,
+        session: session,
+      },
     });
   }
 
-  async function run({ maxTweets = 100, delay = 1500, append = true }) {
-    if (running) return;
-    running = true;
+  async function collectTweets(options) {
+    if (isRunning) return;
+    isRunning = true;
     session = Date.now();
-    source = currentSource();
-    collected = new Map();
-    if (append) {
-      const { tweets = [], settings } = await chrome.storage.local.get(["tweets", "settings"]);
-      pruneTweets(tweets, settings?.keepDays).forEach((t) => collected.set(t.url, t));
+    source = getSource();
+    collectedTweets = new Map();
+    if (options.append) {
+      await loadSavedTweets();
     }
-    const startCount = collected.size;
-    let stale = 0;
-    await save({ state: "running", target: maxTweets, startCount });
 
-    while (running && collected.size - startCount < maxTweets) {
-      const added = harvest();
-      stale = added === 0 ? stale + 1 : 0;
-      await save({ state: "running", target: maxTweets, startCount });
-      if (stale >= 8) break; // 連續多次沒有新推文：可能到底或被限流
-      window.scrollBy({ top: window.innerHeight * 0.85, behavior: "smooth" });
-      await sleep(jitter(delay));
+    const startCount = collectedTweets.size; // 開始前就有的數量
+    const goal = startCount + options.maxTweets;
+    let emptyScrolls = 0; // 連續幾次沒有新推文
+    await saveProgress("running", options.maxTweets, startCount);
+
+    while (isRunning && collectedTweets.size < goal && emptyScrolls < MAX_EMPTY_SCROLLS) {
+      const newCount = readTweetsOnScreen();
+      if (newCount === 0) {
+        emptyScrolls++;
+      } else {
+        emptyScrolls = 0;
+      }
+      await saveProgress("running", options.maxTweets, startCount);
+
+      if (emptyScrolls < MAX_EMPTY_SCROLLS) {
+        // 一次捲 85% 的畫面高度，留一點重疊才不會漏掉
+        window.scrollBy({ top: window.innerHeight * 0.85, behavior: "smooth" });
+        // 每次多等 0～40% 的時間，不要捲得太規律
+        const extraWait = Math.random() * options.delay * 0.4;
+        await sleep(options.delay + extraWait);
+      }
     }
-    harvest();
-    const reason = !running ? "stopped" : stale >= 8 ? "no-more" : "done";
-    running = false;
-    await save({ state: reason, target: maxTweets, startCount });
+
+    readTweetsOnScreen(); // 最後再讀一次停下來的畫面
+
+    let result = "done";
+    if (!isRunning) {
+      result = "stopped";
+    } else if (emptyScrolls >= MAX_EMPTY_SCROLLS) {
+      result = "no-more"; // 可能到底了，或被 X 暫時限制
+    }
+    isRunning = false;
+    await saveProgress(result, options.maxTweets, startCount);
   }
 
-  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-    if (msg?.type === "start") {
-      run(msg.options || {});
-      sendResponse({ ok: true });
-    } else if (msg?.type === "stop") {
-      running = false;
-      sendResponse({ ok: true });
-    } else if (msg?.type === "ping") {
-      sendResponse({ ok: true, running });
+  // 接收控制面板傳來的訊息
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message.type === "start") {
+      collectTweets(message.options);
+    } else if (message.type === "stop") {
+      isRunning = false; // collectTweets 裡的 while 迴圈看到就會停下來
     }
+    sendResponse({ ok: true });
   });
 })();

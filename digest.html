@@ -23,23 +23,23 @@
 
       <h3 id="gScope">蒐集時間</h3>
       <div class="options" role="group" aria-labelledby="gScope">
-        <button data-group="scope" data-value="all">全部</button>
-        <button data-group="scope" data-value="latest" title="最近一次按「開始蒐集」時捲到的推文">最近一次</button>
+        <button data-group="scope" data-value="all">全部<span class="n"></span></button>
+        <button data-group="scope" data-value="latest" title="最近一次按「開始蒐集」時捲到的推文">最近一次<span class="n"></span></button>
       </div>
 
       <h3 id="gType">內容</h3>
       <div class="options" role="group" aria-labelledby="gType">
-        <button data-group="type" data-value="all">不限</button>
-        <button data-group="type" data-value="image">有圖片</button>
-        <button data-group="type" data-value="video">有影片</button>
-        <button data-group="type" data-value="text">純文字</button>
+        <button data-group="type" data-value="all">不限<span class="n"></span></button>
+        <button data-group="type" data-value="image">有圖片<span class="n"></span></button>
+        <button data-group="type" data-value="video">有影片<span class="n"></span></button>
+        <button data-group="type" data-value="text">純文字<span class="n"></span></button>
       </div>
 
       <h3 id="gRepost">轉發</h3>
       <div class="options" role="group" aria-labelledby="gRepost">
-        <button data-group="repost" data-value="all">不限</button>
-        <button data-group="repost" data-value="original">不看轉發</button>
-        <button data-group="repost" data-value="circle" class="wide">2 位以上朋友轉發</button>
+        <button data-group="repost" data-value="all">不限<span class="n"></span></button>
+        <button data-group="repost" data-value="original">不看轉發<span class="n"></span></button>
+        <button data-group="repost" data-value="circle" class="wide">2 位以上朋友轉發<span class="n"></span></button>
       </div>
 
       <h3><label for="author">作者</label></h3>
@@ -87,7 +87,16 @@
   </div>
 </div>
 <div id="lightbox" hidden><img alt=""><video controls></video></div>
-<script src="retention.js"></script>
-<script src="digest.js"></script>
+<!-- 載入順序很重要：main.js 會用到前面檔案的函式，所以放最後 -->
+<script src="shared.js"></script>
+<script src="digest/helpers.js"></script>
+<script src="digest/filter.js"></script>
+<script src="digest/translate.js"></script>
+<script src="digest/download.js"></script>
+<script src="digest/tweet-view.js"></script>
+<script src="digest/page-view.js"></script>
+<script src="digest/export.js"></script>
+<script src="digest/demo-data.js"></script>
+<script src="digest/main.js"></script>
 </body>
 </html>
