@@ -1,4 +1,4 @@
-// 下載：把圖片和影片存到「下載資料夾/x-digest/作者帳號/推文ID_序號.副檔名」
+// 下載：把圖片和影片存到「下載資料夾/x-digest/作者帳號_推文ID_序號.副檔名」
 
 import { isExtension, showStatus, getTweetId } from "./helpers.js";
 import { getVisibleTweets } from "./filter.js";
@@ -117,10 +117,13 @@ async function fetchVideoUrls(tweetId) {
   return urls;
 }
 
-// 帳號只留英文、數字、底線、點和減號，其他換成底線，才能當資料夾名稱
-function getFolder(tweet) {
+// 組出存檔的位置和檔名，例如 "x-digest/NASA_123456_1.jpg"
+// 作者帳號放最前面，檔案依名稱排序時，同一位作者的就會排在一起
+function getFilename(tweet, number, extension) {
   const account = tweet.handle.replace("@", "") || "unknown";
-  return `x-digest/${account.replace(/[^\w.-]/g, "_")}`;
+  // 只留英文、數字、底線、點和減號，其他換成底線，避免出現檔名不能用的符號
+  const safeAccount = account.replace(/[^\w.-]/g, "_");
+  return `x-digest/${safeAccount}_${getTweetId(tweet.url)}_${number}.${extension}`;
 }
 
 // 列出一則推文要下載的圖片，每個檔案是 { key, url, filename }
@@ -138,7 +141,7 @@ function getImageFiles(tweet) {
     files.push({
       key: key,
       url: url.toString(),
-      filename: `${getFolder(tweet)}/${getTweetId(tweet.url)}_${index + 1}.${extension}`,
+      filename: getFilename(tweet, index + 1, extension),
     });
   });
   return files;
@@ -163,7 +166,7 @@ async function getVideoFiles(tweet) {
     if (downloads.finishedKeys.has(key) || !url) return;
 
     const number = tweet.images.length + index + 1; // 編號接在圖片後面
-    files.push({ key: key, url: url, filename: `${getFolder(tweet)}/${tweetId}_${number}.mp4` });
+    files.push({ key: key, url: url, filename: getFilename(tweet, number, "mp4") });
   });
   return files;
 }
@@ -277,7 +280,7 @@ export function handleDownloadAllClick() {
 
   const question =
     `要下載目前篩選出的 ${tweets.length} 則推文中的 ${getPendingMediaText(tweets)}嗎？\n\n` +
-    "會存到「下載資料夾/x-digest/作者帳號/」，下載過的會自動略過。\n" +
+    "會存到「下載資料夾/x-digest」，檔名開頭是作者帳號，下載過的會自動略過。\n" +
     "影片是最高畫質，檔案可能比較大。";
   if (confirm(question)) {
     downloadTweets(tweets);
