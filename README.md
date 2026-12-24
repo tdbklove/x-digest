@@ -43,6 +43,7 @@
 | `content.js` | 在 X 頁面上自動捲動、讀取推文 |
 | `shared.js` | 大家共用的規則，例如保留天數 |
 | `digest.html`、`digest.css` | 摘要頁的結構和樣式 |
+| `icons/` | 擴充功能圖示，`icon.svg` 是原稿 |
 | `digest/main.js` | 摘要頁的起點：綁定按鈕、載入推文 |
 | `digest/filter.js` | 篩選和排序 |
 | `digest/page-view.js` | 畫左欄、工具列，`render()` 在這裡 |

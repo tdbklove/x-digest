@@ -1,13 +1,25 @@
 {
   "manifest_version": 3,
   "name": "X 河道摘要 (X Timeline Digest)",
-  "version": "1.4.3",
+  "version": "1.5.0",
   "description": "自動捲動 X 河道，蒐集推文文字、圖片與影片，整理成一頁一次瀏覽。",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
   "permissions": ["storage", "scripting", "activeTab", "downloads"],
   "host_permissions": ["https://x.com/*", "https://twitter.com/*", "https://cdn.syndication.twimg.com/*"],
   "action": {
     "default_title": "X 河道摘要",
-    "default_popup": "popup.html"
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
   },
   "content_scripts": [
     {

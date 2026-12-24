@@ -20,7 +20,8 @@ button:disabled { opacity: .55; cursor: default; }
 /* 版面：左欄放篩選與工具，右欄放推文 */
 .app { display: grid; grid-template-columns: 288px minmax(0, 1fr); max-width: 1280px; margin: 0 auto; }
 #panel { position: sticky; top: 0; height: 100vh; overflow-y: auto; padding: 14px 20px 16px; border-right: 1px solid var(--line); scrollbar-width: thin; }
-#panel h1 { font-size: 20px; line-height: 1.3; }
+#panel h1 { display: flex; align-items: center; gap: 8px; font-size: 20px; line-height: 1.3; }
+#panel h1 img { width: 28px; height: 28px; }
 #panel h2 { font-size: 16px; }
 #panel h3 { font-size: 13px; font-weight: 400; color: var(--muted); margin: 8px 0 3px; }
 #panel section { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }

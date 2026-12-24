@@ -1,0 +1,9 @@
+<!-- 圖示原稿：波浪是「河道」，下面兩條直線是整理好的「摘要」。Chrome 不支援 SVG 圖示，所以實際使用的是同資料夾的 PNG -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <rect width="16" height="16" rx="3.5" fill="#0f6cbd"/>
+  <g fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round">
+    <path d="M4 4.8 q2 -3 4 0 t4 0" stroke="#9fd3ff"/>
+    <path d="M4 9 H12"/>
+    <path d="M4 12 H8.5"/>
+  </g>
+</svg>
