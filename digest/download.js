@@ -1,6 +1,10 @@
 // 下載：把圖片和影片存到「下載資料夾/x-digest/作者帳號/推文ID_序號.副檔名」
 
-const downloads = {
+import { isExtension, showStatus, getTweetId } from "./helpers.js";
+import { getVisibleTweets } from "./filter.js";
+import { render, renderTools } from "./page-view.js";
+
+export const downloads = {
   finishedKeys: new Set(), // 下載過的檔案代號，用來略過重複下載
   isRunning: false,
   isCancelled: false,
@@ -8,7 +12,7 @@ const downloads = {
 
 // ---------- 記住下載過的檔案 ----------
 
-async function loadDownloadHistory() {
+export async function loadDownloadHistory() {
   if (!isExtension) return;
   const saved = await chrome.storage.local.get("downloaded");
   downloads.finishedKeys = new Set(saved.downloaded || []);
@@ -42,16 +46,16 @@ function getPendingVideos(tweet) {
   return tweet.videos.filter((video, index) => !downloads.finishedKeys.has(getVideoKey(tweet, index)));
 }
 
-function hasMedia(tweet) {
+export function hasMedia(tweet) {
   return tweet.images.length > 0 || tweet.videos.length > 0;
 }
 
-function hasPendingMedia(tweet) {
+export function hasPendingMedia(tweet) {
   return getPendingImages(tweet).length > 0 || getPendingVideos(tweet).length > 0;
 }
 
 // 算出還有多少沒下載，回傳「8 張圖片、2 部影片」；都沒有就回傳空字串
-function getPendingMediaText(tweets) {
+export function getPendingMediaText(tweets) {
   let imageCount = 0;
   let videoCount = 0;
   for (const tweet of tweets) {
@@ -203,7 +207,7 @@ async function downloadFiles(files, progress) {
   }
 }
 
-async function downloadTweets(tweets) {
+export async function downloadTweets(tweets) {
   if (downloads.isRunning) return;
   if (!isExtension || !chrome.downloads) {
     showStatus("dlStatus", "要在擴充功能裡開啟摘要頁才能下載");
@@ -261,7 +265,7 @@ function showDownloadResult(progress) {
 }
 
 // 按下左欄的下載按鈕：下載中就取消，否則先確認再下載
-function handleDownloadAllClick() {
+export function handleDownloadAllClick() {
   if (downloads.isRunning) {
     downloads.isCancelled = true;
     renderTools(getVisibleTweets());

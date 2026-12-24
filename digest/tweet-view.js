@@ -1,6 +1,11 @@
 // 推文的畫面：把推文資料變成 HTML 元素
 // 規則：create 開頭的函式都會回傳一個元素；回傳 null 代表這則推文不需要這一塊
 
+import { createElement, createLink, formatRelativeTime, formatDateTime } from "./helpers.js";
+import { getReposters, getRepostText } from "./filter.js";
+import { translation, canTranslate, toggleTweetTranslation } from "./translate.js";
+import { hasMedia, hasPendingMedia, downloadTweets } from "./download.js";
+
 // ---------- 放大圖片或影片 ----------
 
 function openLightbox(url, isVideo) {
@@ -19,7 +24,7 @@ function openLightbox(url, isVideo) {
   lightbox.hidden = false;
 }
 
-function closeLightbox() {
+export function closeLightbox() {
   const lightbox = document.querySelector("#lightbox");
   lightbox.querySelector("video").pause();
   lightbox.hidden = true;
@@ -216,12 +221,12 @@ function createTweet(tweet, showAuthor) {
 
 // ---------- 三種檢視方式 ----------
 
-function createListView(tweets) {
+export function createListView(tweets) {
   const items = tweets.map((tweet) => createTweet(tweet, true));
   return createElement("div", { class: "list" }, items);
 }
 
-function createAuthorView(tweets) {
+export function createAuthorView(tweets) {
   // 把推文依帳號分組：帳號 → 這個人的推文
   const groups = new Map();
   for (const tweet of tweets) {
@@ -257,7 +262,7 @@ function createGalleryCaption(tweet) {
   return createElement("figcaption", {}, authorLink, " ", shortText);
 }
 
-function createGalleryView(tweets) {
+export function createGalleryView(tweets) {
   const gallery = createElement("div", { class: "gallery" });
 
   for (const tweet of tweets) {

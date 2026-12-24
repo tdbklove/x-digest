@@ -3,7 +3,11 @@
 // Map 像一本字典，用 key 查 value；Set 是不會重複的清單。
 // 下面的 key 都是推文網址，因為每則推文的網址都不一樣。
 
-const translation = {
+import { isExtension, showStatus } from "./helpers.js";
+import { getVisibleTweets } from "./filter.js";
+import { render } from "./page-view.js";
+
+export const translation = {
   isSupported: "Translator" in window, // Chrome 138 以上的桌面版才有
   isAutoOn: localStorage.getItem("xdigest-autotr") === "1", // 有沒有開啟「翻譯全部」
   isRunning: false, // 是不是正在翻譯全部
@@ -50,7 +54,7 @@ async function detectLanguage(text) {
   return guess;
 }
 
-async function detectAllLanguages(tweets) {
+export async function detectAllLanguages(tweets) {
   for (const tweet of tweets) {
     if (!translation.languages.has(tweet.url)) {
       const language = await detectLanguage(`${tweet.text}\n${tweet.quoteText}`);
@@ -59,7 +63,7 @@ async function detectAllLanguages(tweets) {
   }
 }
 
-function canTranslate(tweet) {
+export function canTranslate(tweet) {
   if (!translation.isSupported) return false;
   const language = translation.languages.get(tweet.url);
   return language !== undefined && language !== "und" && language !== "zh";
@@ -149,7 +153,7 @@ async function translateTweet(tweet) {
 }
 
 // 按下某一則推文的「翻譯」或「顯示原文」
-async function toggleTweetTranslation(tweet, button) {
+export async function toggleTweetTranslation(tweet, button) {
   if (translation.shownUrls.has(tweet.url)) {
     translation.shownUrls.delete(tweet.url);
     render();
@@ -174,7 +178,7 @@ function getUntranslatedTweets() {
 }
 
 // 把目前顯示的外文推文一則一則翻完
-async function translateVisibleTweets() {
+export async function translateVisibleTweets() {
   if (translation.isRunning || translation.hasFailed) return;
   translation.isRunning = true;
 
@@ -203,7 +207,7 @@ async function translateVisibleTweets() {
 }
 
 // 開啟或關閉「翻譯全部」，並記住選擇
-function toggleAutoTranslation() {
+export function toggleAutoTranslation() {
   translation.isAutoOn = !translation.isAutoOn;
   translation.hasFailed = false;
   if (translation.isAutoOn) {

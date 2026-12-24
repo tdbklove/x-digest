@@ -1,4 +1,4 @@
-// 示範資料：直接用瀏覽器打開 digest.html（不是從擴充功能打開）時，用來預覽版面
+// 示範資料：不是從擴充功能打開摘要頁時（例如用 VS Code 的 Live Server），用來預覽版面
 
 function createDemoTweet(number, name, handle, minutesAgo, text) {
   return {
@@ -17,7 +17,7 @@ function createDemoTweet(number, name, handle, minutesAgo, text) {
   };
 }
 
-function getDemoTweets() {
+export function getDemoTweets() {
   const basic = createDemoTweet(1, "示範帳號", "@demo", 10, "這是一則示範推文 https://example.com #測試 @someone");
   basic.metrics = "12 則回覆、30 次轉發、200 個喜歡";
 

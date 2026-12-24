@@ -1,7 +1,9 @@
 // 篩選與排序：決定哪些推文要顯示、用什麼順序
 
+import { REPOST_PATTERN } from "./shared-rules.js";
+
 // 沒有篩選時的樣子
-const EMPTY_FILTER = {
+export const EMPTY_FILTER = {
   scope: "all", // 蒐集時間：all 全部、latest 最近一次
   type: "all", // 內容：all 不限、image 有圖片、video 有影片、text 純文字
   repost: "all", // 轉發：all 不限、original 不看轉發、circle 2 位以上朋友轉發
@@ -10,7 +12,7 @@ const EMPTY_FILTER = {
 };
 
 // 整個摘要頁目前的狀態。改了狀態之後呼叫 render()，畫面就會更新
-const state = {
+export const state = {
   tweets: [], // 所有蒐集到的推文
   filter: { ...EMPTY_FILTER }, // { ...物件 } 是複製一份，避免改到原本的 EMPTY_FILTER
   view: "list", // 檢視方式：list 清單、author 依作者、gallery 圖片牆
@@ -21,7 +23,7 @@ const state = {
 // ---------- 轉發 ----------
 
 // 找出轉發這則推文的朋友
-function getReposters(tweet) {
+export function getReposters(tweet) {
   if (tweet.reposters && tweet.reposters.length > 0) {
     return tweet.reposters;
   }
@@ -40,7 +42,7 @@ function isRepost(tweet) {
 }
 
 // 推文上方那行小字，例如「小明、小華 等 3 人已轉發」
-function getRepostText(tweet) {
+export function getRepostText(tweet) {
   const names = getReposters(tweet).map((person) => person.name || person.handle);
   if (names.length === 0) return tweet.context || "";
   if (names.length <= 2) return `${names.join("、")} 已轉發`;
@@ -76,12 +78,12 @@ function matchesFilter(tweet, filter) {
 
 // 算出「如果改選這個選項，會有幾則推文」，顯示在篩選按鈕旁邊
 // [group]: value 的意思是用變數當欄位名稱，group 是 "type" 就會改到 type
-function countIfSelected(group, value) {
+export function countIfSelected(group, value) {
   const filter = { ...state.filter, [group]: value };
   return state.tweets.filter((tweet) => matchesFilter(tweet, filter)).length;
 }
 
-function isFilterActive() {
+export function isFilterActive() {
   for (const name in EMPTY_FILTER) {
     if (state.filter[name] !== EMPTY_FILTER[name]) return true;
   }
@@ -95,7 +97,7 @@ function compareNewestFirst(a, b) {
   return new Date(b.time) - new Date(a.time);
 }
 
-function compareOldestFirst(a, b) {
+export function compareOldestFirst(a, b) {
   return new Date(a.time) - new Date(b.time);
 }
 
@@ -106,7 +108,7 @@ function compareMostReposted(a, b) {
 }
 
 // 取得目前要顯示的推文：先篩選，再排序
-function getVisibleTweets() {
+export function getVisibleTweets() {
   const tweets = state.tweets.filter((tweet) => matchesFilter(tweet, state.filter));
 
   if (state.sort === "circle") {

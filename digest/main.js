@@ -1,5 +1,15 @@
 // 摘要頁的起點：設定每個按鈕按下去要做什麼，然後載入推文
-// 這個檔案要最後載入，因為會用到其他檔案的函式
+// digest.html 只載入這個檔案，其他檔案都由 import 帶進來
+
+import { pruneTweets, isCollecting } from "./shared-rules.js";
+import { isExtension } from "./helpers.js";
+import { EMPTY_FILTER, state } from "./filter.js";
+import { detectAllLanguages, toggleAutoTranslation } from "./translate.js";
+import { loadDownloadHistory, handleDownloadAllClick } from "./download.js";
+import { closeLightbox } from "./tweet-view.js";
+import { render } from "./page-view.js";
+import { exportMarkdown, exportJson } from "./export.js";
+import { getDemoTweets } from "./demo-data.js";
 
 // ---------- 改變篩選與檢視 ----------
 

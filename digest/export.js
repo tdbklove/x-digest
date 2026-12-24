@@ -1,5 +1,8 @@
 // 匯出：把目前顯示的推文存成 Markdown 或 JSON 檔
 
+import { createElement, formatDateTime } from "./helpers.js";
+import { getRepostText, getVisibleTweets } from "./filter.js";
+
 function saveTextFile(filename, content, type) {
   // 先把文字變成一個暫時的網址，再用程式點一下連結來下載
   const blob = new Blob([content], { type: type });
@@ -39,12 +42,12 @@ function tweetToMarkdown(tweet) {
   return lines.join("\n");
 }
 
-function exportMarkdown() {
+export function exportMarkdown() {
   const content = getVisibleTweets().map(tweetToMarkdown).join("\n\n");
   saveTextFile(`x-digest-${getTimestamp()}.md`, `# X 河道摘要\n\n${content}\n`, "text/markdown");
 }
 
-function exportJson() {
+export function exportJson() {
   const content = JSON.stringify(getVisibleTweets(), null, 2); // 2 是縮排的空格數
   saveTextFile(`x-digest-${getTimestamp()}.json`, content, "application/json");
 }

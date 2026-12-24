@@ -87,16 +87,8 @@
   </div>
 </div>
 <div id="lightbox" hidden><img alt=""><video controls></video></div>
-<!-- 載入順序很重要：main.js 會用到前面檔案的函式，所以放最後 -->
+<!-- shared.js 是一般寫法，要先載入；其他檔案由 main.js 用 import 帶進來 -->
 <script src="shared.js"></script>
-<script src="digest/helpers.js"></script>
-<script src="digest/filter.js"></script>
-<script src="digest/translate.js"></script>
-<script src="digest/download.js"></script>
-<script src="digest/tweet-view.js"></script>
-<script src="digest/page-view.js"></script>
-<script src="digest/export.js"></script>
-<script src="digest/demo-data.js"></script>
-<script src="digest/main.js"></script>
+<script type="module" src="digest/main.js"></script>
 </body>
 </html>

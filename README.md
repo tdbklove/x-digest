@@ -53,9 +53,12 @@
 | `digest/download.js` | 下載圖片和影片 |
 | `digest/export.js` | 匯出 Markdown 和 JSON |
 | `digest/helpers.js` | 共用小工具，例如 `createElement()` |
-| `digest/demo-data.js` | 直接用瀏覽器打開 `digest.html` 時的示範資料 |
+| `digest/shared-rules.js` | 轉接 `shared.js`，讓摘要頁的檔案可以 `import` |
+| `digest/demo-data.js` | 用 Live Server 預覽 `digest.html` 時的示範資料 |
 
 建議從 `popup.js` 開始讀，再讀 `digest/filter.js` 和 `digest/page-view.js`，最後讀 `content.js`。
+
+`digest/` 裡的檔案使用 `import`／`export`：看到不認識的名稱，先看檔案最上面的 `import`，就知道它來自哪個檔案。因為用了這種寫法，直接點兩下 `digest.html` 不會動，要從擴充功能打開，或用 VS Code 的 Live Server 預覽。
 
 摘要頁的運作方式只有一個原則：**先改 `state` 的資料，再呼叫 `render()` 重畫畫面**。
 

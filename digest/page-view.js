@@ -1,6 +1,18 @@
 // 整個頁面的畫面：左欄、工具列和推文區
 // 只要資料或篩選有變，就呼叫最下面的 render()，它會依照 state 重新畫一次
 
+import { createElement } from "./helpers.js";
+import {
+  state,
+  countIfSelected,
+  isFilterActive,
+  compareOldestFirst,
+  getVisibleTweets,
+} from "./filter.js";
+import { translation, canTranslate, translateVisibleTweets } from "./translate.js";
+import { downloads, hasMedia, getPendingMediaText } from "./download.js";
+import { createListView, createAuthorView, createGalleryView } from "./tweet-view.js";
+
 // ---------- 左欄上半：統計與篩選 ----------
 
 function renderStats() {
@@ -114,7 +126,7 @@ function renderDownloadTool(tweets) {
   }
 }
 
-function renderTools(tweets) {
+export function renderTools(tweets) {
   renderTranslateTool(tweets);
   renderDownloadTool(tweets);
   document.querySelector("#exportMd").disabled = tweets.length === 0;
@@ -136,6 +148,11 @@ function renderToolbar(tweets) {
   }
 }
 
+// 推文區的「清除篩選」和左欄的是同一個功能，所以直接幫使用者按左欄那顆
+function clickClearFilters() {
+  document.querySelector("#clearFilters").click();
+}
+
 // 決定推文區要放什麼
 function createMainContent(tweets) {
   if (state.tweets.length === 0) {
@@ -147,7 +164,7 @@ function createMainContent(tweets) {
       "div",
       { class: "empty" },
       createElement("p", {}, "沒有符合篩選條件的推文。"),
-      createElement("button", { class: "link", onclick: clearFilters }, "清除篩選")
+      createElement("button", { class: "link", onclick: clickClearFilters }, "清除篩選")
     );
   }
   if (state.view === "author") return createAuthorView(tweets);
@@ -156,7 +173,7 @@ function createMainContent(tweets) {
 }
 
 // 重新畫整個頁面
-function render() {
+export function render() {
   resetMissingAuthor();
   const tweets = getVisibleTweets();
 
