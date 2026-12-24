@@ -3,3 +3,6 @@ Thumbs.db
 *.zip
 *.crx
 *.pem
+
+# 個人學習筆記，不推上 GitHub
+LEARNING.md

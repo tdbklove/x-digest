@@ -35,9 +35,7 @@
   - 敏感內容、私人帳號或已刪除的推文查不到影片網址，只會下載圖片
 - 匯出 Markdown 或 JSON（可以丟給 Claude 幫你做重點摘要）
 
-## 程式怎麼讀
-資料的流向是：`popup.js` 按下開始 → `content.js` 在 X 頁面蒐集並存檔 → `digest.html` 讀出來顯示。
-
+## 檔案說明
 | 檔案 | 負責什麼 |
 | --- | --- |
 | `manifest.json` | 擴充功能的設定：名稱、權限、要載入哪些檔案 |
@@ -56,11 +54,7 @@
 | `digest/shared-rules.js` | 轉接 `shared.js`，讓摘要頁的檔案可以 `import` |
 | `digest/demo-data.js` | 用 Live Server 預覽 `digest.html` 時的示範資料 |
 
-建議從 `popup.js` 開始讀，再讀 `digest/filter.js` 和 `digest/page-view.js`，最後讀 `content.js`。
-
-`digest/` 裡的檔案使用 `import`／`export`：看到不認識的名稱，先看檔案最上面的 `import`，就知道它來自哪個檔案。因為用了這種寫法，直接點兩下 `digest.html` 不會動，要從擴充功能打開，或用 VS Code 的 Live Server 預覽。
-
-摘要頁的運作方式只有一個原則：**先改 `state` 的資料，再呼叫 `render()` 重畫畫面**。
+`digest.html` 使用 ES Modules，要從擴充功能打開，或用 Live Server 預覽，不能直接點兩下開啟。
 
 ## 限制
 - 資料只存在你自己電腦的 Chrome 裡（`chrome.storage.local`），不會上傳到任何地方。
