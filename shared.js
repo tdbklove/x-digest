@@ -10,7 +10,7 @@ var DEFAULT_KEEP_DAYS = 7;
 var MAX_KEEP_DAYS = 3650;
 var ONE_DAY = 24 * 60 * 60 * 1000; // 一天有幾毫秒
 
-// 檢查保留天數：0 是永久保留；沒填或不合理就用預設的 7 天，避免誤刪
+/** 檢查保留天數：0 是永久保留；沒填或不合理就用預設的 7 天，避免誤刪 */
 function normalizeKeepDays(value) {
   if (value === "" || value === null || value === undefined) return DEFAULT_KEEP_DAYS;
 
@@ -19,7 +19,7 @@ function normalizeKeepDays(value) {
   return Math.min(days, MAX_KEEP_DAYS);
 }
 
-// 留下還沒過期的推文。從最後一次蒐集到的時間算起，不是發文時間
+/** 留下還沒過期的推文。從最後一次蒐集到的時間算起，不是發文時間 */
 function pruneTweets(tweets, keepDays) {
   const days = normalizeKeepDays(keepDays);
   if (days === 0) return tweets;
@@ -32,8 +32,10 @@ function pruneTweets(tweets, keepDays) {
   });
 }
 
-// 現在是不是正在蒐集。蒐集時每捲一次就會更新 updatedAt，
-// 超過 30 秒沒更新，代表 X 分頁被關掉或重新整理了
+/**
+ * 現在是不是正在蒐集。蒐集時每捲一次就會更新 updatedAt，
+ * 超過 30 秒沒更新，代表 X 分頁被關掉或重新整理了
+ */
 function isCollecting(status) {
   return status.state === "running" && Date.now() - status.updatedAt < 30 * 1000;
 }

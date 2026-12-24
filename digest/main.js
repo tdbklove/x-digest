@@ -13,7 +13,7 @@ import { getDemoTweets } from "./demo-data.js";
 
 // ---------- 改變篩選與檢視 ----------
 
-// 畫面更新後回到最上面，從第一則開始看
+/** 畫面更新後回到最上面，從第一則開始看 */
 function renderFromTop() {
   render();
   window.scrollTo(0, 0);
@@ -21,6 +21,7 @@ function renderFromTop() {
 
 let searchTimer; // 搜尋用的計時器
 
+/** 清除所有篩選條件和搜尋文字 */
 function clearFilters() {
   clearTimeout(searchTimer);
   document.querySelector("#q").value = "";
@@ -28,6 +29,7 @@ function clearFilters() {
   renderFromTop();
 }
 
+/** 在搜尋框打字時執行 */
 function handleSearchInput(event) {
   // 每打一個字就重新計時，停下來 0.2 秒才搜尋，打字才不會卡
   clearTimeout(searchTimer);
@@ -37,7 +39,7 @@ function handleSearchInput(event) {
   }, 200);
 }
 
-// 視窗較窄時，展開或收起左欄
+/** 視窗較窄時，展開或收起左欄 */
 function togglePanel() {
   const button = document.querySelector("#togglePanel");
   const isOpen = document.querySelector("#panel").classList.toggle("open");
@@ -52,6 +54,7 @@ function togglePanel() {
 
 // ---------- 綁定事件 ----------
 
+/** 設定左欄篩選區：篩選按鈕、作者選單、搜尋框、清除篩選 */
 function setupFilters() {
   for (const button of document.querySelectorAll("[data-group]")) {
     button.addEventListener("click", () => {
@@ -68,6 +71,7 @@ function setupFilters() {
   document.querySelector("#clearFilters").addEventListener("click", clearFilters);
 }
 
+/** 設定左欄工具區：翻譯、下載、匯出按鈕 */
 function setupTools() {
   document.querySelector("#autoTr").addEventListener("click", toggleAutoTranslation);
   document.querySelector("#dlAll").addEventListener("click", handleDownloadAllClick);
@@ -75,6 +79,7 @@ function setupTools() {
   document.querySelector("#exportJson").addEventListener("click", exportJson);
 }
 
+/** 設定右側上方的工具列：檢視方式、排序 */
 function setupToolbar() {
   document.querySelector("#togglePanel").addEventListener("click", togglePanel);
 
@@ -104,6 +109,7 @@ function setupToolbar() {
   observer.observe(toolbar);
 }
 
+/** 設定放大圖片的視窗：點一下或按 Esc 就關閉 */
 function setupLightbox() {
   document.querySelector("#lightbox").addEventListener("click", closeLightbox);
   document.addEventListener("keydown", (event) => {
@@ -113,7 +119,7 @@ function setupLightbox() {
 
 // ---------- 載入推文 ----------
 
-// 刪掉超過保留天數的推文
+/** 刪掉超過保留天數的推文 */
 async function removeExpiredTweets(tweets, status, settings) {
   // 正在蒐集時先不刪，不然會和蒐集程式互相覆蓋資料
   if (isCollecting(status)) return tweets;
@@ -125,6 +131,7 @@ async function removeExpiredTweets(tweets, status, settings) {
   return keptTweets;
 }
 
+/** 載入推文到 state；不是從擴充功能打開時，改用示範資料 */
 async function loadTweets() {
   if (!isExtension) {
     state.tweets = getDemoTweets();
@@ -136,7 +143,7 @@ async function loadTweets() {
   state.tweets = await removeExpiredTweets(saved.tweets || [], status, saved.settings || {});
 }
 
-// 摘要頁開著時又蒐集到新推文，就自動更新
+/** 摘要頁開著時又蒐集到新推文，就自動更新 */
 async function handleStorageChange(changes, areaName) {
   if (areaName !== "local") return;
 
@@ -151,6 +158,7 @@ async function handleStorageChange(changes, areaName) {
   }
 }
 
+/** 摘要頁的起點，打開頁面時執行一次 */
 async function start() {
   setupFilters();
   setupTools();

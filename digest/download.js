@@ -12,49 +12,53 @@ export const downloads = {
 
 // ---------- 記住下載過的檔案 ----------
 
+/** 打開摘要頁時，載入以前下載過的檔案代號 */
 export async function loadDownloadHistory() {
   if (!isExtension) return;
   const saved = await chrome.storage.local.get("downloaded");
   downloads.finishedKeys = new Set(saved.downloaded || []);
 }
 
+/** 把下載過的檔案代號存起來，下次打開還會記得 */
 async function saveDownloadHistory() {
   if (!isExtension) return;
   // Set 不能直接存，要先用 [...set] 變成陣列
   await chrome.storage.local.set({ downloaded: [...downloads.finishedKeys] });
 }
 
-// 每張圖片的代號，例如 "photo:HZyL7pkWYAAJuuC"
+/** 每張圖片的代號，例如 "photo:HZyL7pkWYAAJuuC" */
 function getImageKey(imageUrl) {
   const match = imageUrl.match(/\/media\/([\w-]+)/);
   if (match === null) return `photo:${imageUrl}`;
   return `photo:${match[1]}`;
 }
 
-// 每部影片的代號，例如 "video:123456_0"（推文 ID 加上第幾部，從 0 開始）
+/** 每部影片的代號，例如 "video:123456_0"（推文 ID 加上第幾部，從 0 開始） */
 function getVideoKey(tweet, index) {
   return `video:${getTweetId(tweet.url)}_${index}`;
 }
 
-// 還沒下載的圖片網址
+/** 還沒下載的圖片網址 */
 function getPendingImages(tweet) {
   return tweet.images.filter((imageUrl) => !downloads.finishedKeys.has(getImageKey(imageUrl)));
 }
 
-// 還沒下載的影片
+/** 還沒下載的影片 */
 function getPendingVideos(tweet) {
   return tweet.videos.filter((video, index) => !downloads.finishedKeys.has(getVideoKey(tweet, index)));
 }
 
+/** 這則推文有沒有圖片或影片 */
 export function hasMedia(tweet) {
   return tweet.images.length > 0 || tweet.videos.length > 0;
 }
 
+/** 這則推文還有沒有沒下載的圖片或影片 */
 export function hasPendingMedia(tweet) {
   return getPendingImages(tweet).length > 0 || getPendingVideos(tweet).length > 0;
 }
 
-// 算出還有多少沒下載，回傳「8 張圖片、2 部影片」；都沒有就回傳空字串
+/** 算出還有多少沒下載，回傳「8 張圖片、2 部影片」；都沒有就回傳空字串 */
 export function getPendingMediaText(tweets) {
   let imageCount = 0;
   let videoCount = 0;
@@ -71,7 +75,7 @@ export function getPendingMediaText(tweets) {
 
 // ---------- 找出檔案網址 ----------
 
-// 同一部影片有好幾種畫質，挑出畫質最高（bitrate 最大）的 MP4
+/** 同一部影片有好幾種畫質，挑出畫質最高（bitrate 最大）的 MP4 */
 function findBestMp4(media) {
   let best = null;
   for (const variant of media.video_info.variants) {
@@ -84,6 +88,7 @@ function findBestMp4(media) {
   return best.url;
 }
 
+/** 從 X 回傳的媒體清單裡，取出每部影片的 MP4 網址 */
 function getMp4Urls(mediaList) {
   const urls = [];
   for (const media of mediaList || []) {
@@ -95,8 +100,10 @@ function getMp4Urls(mediaList) {
   return urls;
 }
 
-// 網頁上的影片是串流，沒辦法直接存檔，
-// 所以改向 X 提供給「嵌入推文」用的公開網址查詢 MP4 在哪裡
+/**
+ * 網頁上的影片是串流，沒辦法直接存檔，
+ * 所以改向 X 提供給「嵌入推文」用的公開網址查詢 MP4 在哪裡
+ */
 async function fetchVideoUrls(tweetId) {
   // 這個網址要附上一組 token，算法是 X 規定的（和官方套件 react-tweet 相同），照著算就好
   const token = ((Number(tweetId) / 1e15) * Math.PI).toString(36).replace(/(0+|\.)/g, "");
@@ -117,8 +124,10 @@ async function fetchVideoUrls(tweetId) {
   return urls;
 }
 
-// 組出存檔的位置和檔名，例如 "x-digest/NASA_123456_1.jpg"
-// 作者帳號放最前面，檔案依名稱排序時，同一位作者的就會排在一起
+/**
+ * 組出存檔的位置和檔名，例如 "x-digest/NASA_123456_1.jpg"
+ * 作者帳號放最前面，檔案依名稱排序時，同一位作者的就會排在一起
+ */
 function getFilename(tweet, number, extension) {
   const account = tweet.handle.replace("@", "") || "unknown";
   // 只留英文、數字、底線、點和減號，其他換成底線，避免出現檔名不能用的符號
@@ -126,7 +135,7 @@ function getFilename(tweet, number, extension) {
   return `x-digest/${safeAccount}_${getTweetId(tweet.url)}_${number}.${extension}`;
 }
 
-// 列出一則推文要下載的圖片，每個檔案是 { key, url, filename }
+/** 列出一則推文要下載的圖片，每個檔案是 { key, url, filename } */
 function getImageFiles(tweet) {
   const files = [];
   tweet.images.forEach((imageUrl, index) => {
@@ -147,7 +156,7 @@ function getImageFiles(tweet) {
   return files;
 }
 
-// 列出一則推文要下載的影片
+/** 列出一則推文要下載的影片 */
 async function getVideoFiles(tweet) {
   const pendingVideos = getPendingVideos(tweet);
   if (pendingVideos.length === 0) return [];
@@ -173,7 +182,7 @@ async function getVideoFiles(tweet) {
 
 // ---------- 下載 ----------
 
-// 下載一個檔案，等到真的存完才結束
+/** 下載一個檔案，等到真的存完才結束 */
 async function downloadFile(file) {
   const downloadId = await chrome.downloads.download({
     url: file.url,
@@ -184,6 +193,7 @@ async function downloadFile(file) {
 
   // Chrome 用「事件」通知下載進度，這裡包成 Promise，外面就能用 await 等它
   await new Promise((resolve, reject) => {
+    /** 收到下載進度的通知時執行：完成或失敗就結束等待 */
     function handleChange(change) {
       if (change.id !== downloadId || !change.state) return; // 不是這個檔案的通知
 
@@ -200,7 +210,7 @@ async function downloadFile(file) {
   });
 }
 
-// 依序下載多個檔案，並把存好的數量記到 progress
+/** 依序下載多個檔案，並把存好的數量記到 progress */
 async function downloadFiles(files, progress) {
   for (const file of files) {
     if (downloads.isCancelled) return;
@@ -210,6 +220,7 @@ async function downloadFiles(files, progress) {
   }
 }
 
+/** 下載多則推文的圖片和影片，過程中會更新進度，最後顯示結果 */
 export async function downloadTweets(tweets) {
   if (downloads.isRunning) return;
   if (!isExtension || !chrome.downloads) {
@@ -224,7 +235,7 @@ export async function downloadTweets(tweets) {
   const waitingTweets = [...tweets];
   const progress = { tweetCount: 0, fileCount: 0, errors: [] };
 
-  // 一個「工人」：一直從清單拿下一則推文來下載，直到拿完或被取消
+  /** 一個「工人」：一直從清單拿下一則推文來下載，直到拿完或被取消 */
   async function work() {
     while (waitingTweets.length > 0 && !downloads.isCancelled) {
       const tweet = waitingTweets.shift(); // 拿出第一則
@@ -257,6 +268,7 @@ export async function downloadTweets(tweets) {
   render();
 }
 
+/** 下載結束後，顯示存了幾個檔案、有幾則失敗 */
 function showDownloadResult(progress) {
   let message = downloads.isCancelled ? "已取消" : "下載完成";
   message += `：存了 ${progress.fileCount} 個檔案到「下載/x-digest」`;
@@ -267,7 +279,7 @@ function showDownloadResult(progress) {
   showStatus("dlStatus", message);
 }
 
-// 按下左欄的下載按鈕：下載中就取消，否則先確認再下載
+/** 按下左欄的下載按鈕：下載中就取消，否則先確認再下載 */
 export function handleDownloadAllClick() {
   if (downloads.isRunning) {
     downloads.isCancelled = true;

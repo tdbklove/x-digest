@@ -15,6 +15,7 @@ import { createListView, createAuthorView, createGalleryView } from "./tweet-vie
 
 // ---------- 左欄上半：統計與篩選 ----------
 
+/** 更新左上角的統計：共幾則、幾位作者、發文時間範圍 */
 function renderStats() {
   const stats = document.querySelector("#stats");
   if (state.tweets.length === 0) {
@@ -34,8 +35,10 @@ function renderStats() {
   stats.textContent = text;
 }
 
-// 篩選按鈕：標示目前選了哪一個，並更新旁邊的則數
-// 按鈕的 data-group 和 data-value 寫在 digest.html 裡
+/**
+ * 篩選按鈕：標示目前選了哪一個，並更新旁邊的則數
+ * 按鈕的 data-group 和 data-value 寫在 digest.html 裡
+ */
 function renderFilterButtons() {
   for (const button of document.querySelectorAll("[data-group]")) {
     const group = button.dataset.group;
@@ -49,6 +52,7 @@ function renderFilterButtons() {
 
 let lastAuthorList = ""; // 上一次畫的作者名單
 
+/** 更新作者選單，推文多的作者排前面 */
 function renderAuthorSelect() {
   // 統計每位作者有幾則：帳號 → { handle, name, count }
   const authors = new Map();
@@ -73,7 +77,7 @@ function renderAuthorSelect() {
   select.value = state.filter.author;
 }
 
-// 如果選中的作者已經沒有推文（例如被自動清理），就改回所有作者
+/** 如果選中的作者已經沒有推文（例如被自動清理），就改回所有作者 */
 function resetMissingAuthor() {
   const authorExists = state.tweets.some((tweet) => tweet.handle === state.filter.author);
   if (!authorExists) {
@@ -83,6 +87,7 @@ function resetMissingAuthor() {
 
 // ---------- 左欄下半：翻譯、下載、匯出 ----------
 
+/** 更新翻譯按鈕的文字，以及能不能按 */
 function renderTranslateTool(tweets) {
   const button = document.querySelector("#autoTr");
   if (!translation.isSupported) {
@@ -105,6 +110,7 @@ function renderTranslateTool(tweets) {
   }
 }
 
+/** 更新下載按鈕的文字，以及能不能按 */
 function renderDownloadTool(tweets) {
   const button = document.querySelector("#dlAll");
   const pendingText = getPendingMediaText(tweets);
@@ -126,6 +132,7 @@ function renderDownloadTool(tweets) {
   }
 }
 
+/** 更新左欄下半的翻譯、下載和匯出按鈕 */
 export function renderTools(tweets) {
   renderTranslateTool(tweets);
   renderDownloadTool(tweets);
@@ -135,6 +142,7 @@ export function renderTools(tweets) {
 
 // ---------- 右側 ----------
 
+/** 更新右側上方的則數，並標示目前的檢視方式 */
 function renderToolbar(tweets) {
   const resultCount = document.querySelector("#resultCount");
   if (isFilterActive()) {
@@ -148,12 +156,12 @@ function renderToolbar(tweets) {
   }
 }
 
-// 推文區的「清除篩選」和左欄的是同一個功能，所以直接幫使用者按左欄那顆
+/** 推文區的「清除篩選」和左欄的是同一個功能，所以直接幫使用者按左欄那顆 */
 function clickClearFilters() {
   document.querySelector("#clearFilters").click();
 }
 
-// 決定推文區要放什麼
+/** 決定推文區要放什麼 */
 function createMainContent(tweets) {
   if (state.tweets.length === 0) {
     const text = "還沒有推文。到 x.com 打開河道，點擴充功能圖示，再按「開始蒐集」。";
@@ -172,7 +180,7 @@ function createMainContent(tweets) {
   return createListView(tweets);
 }
 
-// 重新畫整個頁面
+/** 重新畫整個頁面 */
 export function render() {
   resetMissingAuthor();
   const tweets = getVisibleTweets();

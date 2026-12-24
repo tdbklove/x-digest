@@ -22,7 +22,7 @@ export const state = {
 
 // ---------- 轉發 ----------
 
-// 找出轉發這則推文的朋友
+/** 找出轉發這則推文的朋友 */
 export function getReposters(tweet) {
   if (tweet.reposters && tweet.reposters.length > 0) {
     return tweet.reposters;
@@ -36,12 +36,13 @@ export function getReposters(tweet) {
   return [];
 }
 
+/** 這則推文是不是別人轉發的 */
 function isRepost(tweet) {
   if (getReposters(tweet).length > 0) return true;
   return /轉發|轉推|reposted|Retweeted/i.test(tweet.context || "");
 }
 
-// 推文上方那行小字，例如「小明、小華 等 3 人已轉發」
+/** 推文上方那行小字，例如「小明、小華 等 3 人已轉發」 */
 export function getRepostText(tweet) {
   const names = getReposters(tweet).map((person) => person.name || person.handle);
   if (names.length === 0) return tweet.context || "";
@@ -51,7 +52,7 @@ export function getRepostText(tweet) {
 
 // ---------- 篩選 ----------
 
-// 檢查一則推文符不符合條件：只要有一項不符合就回傳 false
+/** 檢查一則推文符不符合條件：只要有一項不符合就回傳 false */
 function matchesFilter(tweet, filter) {
   const hasImage = tweet.images.length > 0;
   const hasVideo = tweet.videos.length > 0;
@@ -76,13 +77,16 @@ function matchesFilter(tweet, filter) {
   return searchText.includes(keyword);
 }
 
-// 算出「如果改選這個選項，會有幾則推文」，顯示在篩選按鈕旁邊
-// [group]: value 的意思是用變數當欄位名稱，group 是 "type" 就會改到 type
+/**
+ * 算出「如果改選這個選項，會有幾則推文」，顯示在篩選按鈕旁邊
+ * [group]: value 的意思是用變數當欄位名稱，group 是 "type" 就會改到 type
+ */
 export function countIfSelected(group, value) {
   const filter = { ...state.filter, [group]: value };
   return state.tweets.filter((tweet) => matchesFilter(tweet, filter)).length;
 }
 
+/** 目前有沒有使用任何篩選條件 */
 export function isFilterActive() {
   for (const name in EMPTY_FILTER) {
     if (state.filter[name] !== EMPTY_FILTER[name]) return true;
@@ -93,21 +97,24 @@ export function isFilterActive() {
 // ---------- 排序 ----------
 // 給 sort() 用的比較函式：回傳負數代表 a 排前面，正數代表 b 排前面
 
+/** 排序用：新的排前面 */
 function compareNewestFirst(a, b) {
   return new Date(b.time) - new Date(a.time);
 }
 
+/** 排序用：舊的排前面 */
 export function compareOldestFirst(a, b) {
   return new Date(a.time) - new Date(b.time);
 }
 
+/** 排序用：越多朋友轉發的排越前面 */
 function compareMostReposted(a, b) {
   const difference = getReposters(b).length - getReposters(a).length;
   if (difference !== 0) return difference;
   return compareNewestFirst(a, b); // 人數一樣就比時間
 }
 
-// 取得目前要顯示的推文：先篩選，再排序
+/** 取得目前要顯示的推文：先篩選，再排序 */
 export function getVisibleTweets() {
   const tweets = state.tweets.filter((tweet) => matchesFilter(tweet, state.filter));
 

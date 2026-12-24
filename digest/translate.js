@@ -21,7 +21,7 @@ export const translation = {
 
 // ---------- 判斷語言 ----------
 
-// 看文字裡有哪一種字母，猜出語言。\uac00-\ud7af 是韓文字的範圍，其他以此類推
+/** 看文字裡有哪一種字母，猜出語言。\uac00-\ud7af 是韓文字的範圍，其他以此類推 */
 function guessLanguage(text) {
   if (/[\uac00-\ud7af]/.test(text)) return "ko"; // 韓文
   if (/[\u3040-\u30ff]/.test(text)) return "ja"; // 日文假名
@@ -30,6 +30,7 @@ function guessLanguage(text) {
   return "und"; // und 是 undetermined，代表無法判斷
 }
 
+/** 判斷一段文字是什麼語言，回傳語言代碼，例如 "ko" */
 async function detectLanguage(text) {
   if (text.trim() === "") return "und";
 
@@ -54,6 +55,7 @@ async function detectLanguage(text) {
   return guess;
 }
 
+/** 判斷所有推文的語言，已經判斷過的會略過 */
 export async function detectAllLanguages(tweets) {
   for (const tweet of tweets) {
     if (!translation.languages.has(tweet.url)) {
@@ -63,13 +65,14 @@ export async function detectAllLanguages(tweets) {
   }
 }
 
+/** 這則推文能不能翻譯：Chrome 要支援，而且推文不是中文 */
 export function canTranslate(tweet) {
   if (!translation.isSupported) return false;
   const language = translation.languages.get(tweet.url);
   return language !== undefined && language !== "und" && language !== "zh";
 }
 
-// 把語言代碼變成中文名稱，例如 "ko" 變成「韓文」
+/** 把語言代碼變成中文名稱，例如 "ko" 變成「韓文」 */
 function getLanguageName(code) {
   const names = new Intl.DisplayNames(["zh-Hant"], { type: "language" });
   return names.of(code);
@@ -77,8 +80,10 @@ function getLanguageName(code) {
 
 // ---------- 準備翻譯器 ----------
 
-// 問 Chrome 能不能翻譯。它偶爾會一直不回應，所以最多等 15 秒
-// Promise.race 會採用「先完成」的那一個
+/**
+ * 問 Chrome 能不能翻譯。它偶爾會一直不回應，所以最多等 15 秒
+ * Promise.race 會採用「先完成」的那一個
+ */
 function checkAvailability(languagePair) {
   const timeLimit = new Promise((resolve, reject) => {
     setTimeout(() => reject(new Error("翻譯功能沒有回應，請確認 Chrome 是 138 以上的桌面版")), 15000);
@@ -86,6 +91,7 @@ function checkAvailability(languagePair) {
   return Promise.race([Translator.availability(languagePair), timeLimit]);
 }
 
+/** 建立某個語言翻成中文的翻譯器，第一次使用會先下載翻譯模型 */
 async function createTranslator(sourceLanguage) {
   const languageName = getLanguageName(sourceLanguage);
 
@@ -113,7 +119,7 @@ async function createTranslator(sourceLanguage) {
   throw new Error(`Chrome 不支援把「${languageName}」翻成中文`);
 }
 
-// 同一種語言只建立一次翻譯器，之後重複使用
+/** 同一種語言只建立一次翻譯器，之後重複使用 */
 async function getTranslator(language) {
   if (!translation.translators.has(language)) {
     // 這裡故意不寫 await，先把「建立中」的翻譯器存起來，
@@ -130,6 +136,7 @@ async function getTranslator(language) {
 
 // ---------- 翻譯推文 ----------
 
+/** 翻譯一則推文和它引用的內容，結果存到 translation.results */
 async function translateTweet(tweet) {
   if (translation.results.has(tweet.url)) return; // 已經翻過
   if (translation.busyUrls.has(tweet.url)) return; // 正在翻
@@ -152,7 +159,7 @@ async function translateTweet(tweet) {
   }
 }
 
-// 按下某一則推文的「翻譯」或「顯示原文」
+/** 按下某一則推文的「翻譯」或「顯示原文」 */
 export async function toggleTweetTranslation(tweet, button) {
   if (translation.shownUrls.has(tweet.url)) {
     translation.shownUrls.delete(tweet.url);
@@ -171,13 +178,14 @@ export async function toggleTweetTranslation(tweet, button) {
   render();
 }
 
+/** 找出目前顯示的推文裡，還沒翻譯的外文推文 */
 function getUntranslatedTweets() {
   return getVisibleTweets().filter((tweet) => {
     return canTranslate(tweet) && !translation.shownUrls.has(tweet.url);
   });
 }
 
-// 把目前顯示的外文推文一則一則翻完
+/** 把目前顯示的外文推文一則一則翻完 */
 export async function translateVisibleTweets() {
   if (translation.isRunning || translation.hasFailed) return;
   translation.isRunning = true;
@@ -206,7 +214,7 @@ export async function translateVisibleTweets() {
   translation.isRunning = false;
 }
 
-// 開啟或關閉「翻譯全部」，並記住選擇
+/** 開啟或關閉「翻譯全部」，並記住選擇 */
 export function toggleAutoTranslation() {
   translation.isAutoOn = !translation.isAutoOn;
   translation.hasFailed = false;

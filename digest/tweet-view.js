@@ -8,6 +8,7 @@ import { hasMedia, hasPendingMedia, downloadTweets } from "./download.js";
 
 // ---------- 放大圖片或影片 ----------
 
+/** 放大顯示一張圖片或一部影片 */
 function openLightbox(url, isVideo) {
   const lightbox = document.querySelector("#lightbox");
   const image = lightbox.querySelector("img");
@@ -24,6 +25,7 @@ function openLightbox(url, isVideo) {
   lightbox.hidden = false;
 }
 
+/** 關閉放大的圖片或影片 */
 export function closeLightbox() {
   const lightbox = document.querySelector("#lightbox");
   lightbox.querySelector("video").pause();
@@ -32,7 +34,7 @@ export function closeLightbox() {
 
 // ---------- 推文的各個部分 ----------
 
-// 把內文裡的網址、@帳號、#標籤變成可以點的連結
+/** 把內文裡的網址、@帳號、#標籤變成可以點的連結 */
 function createRichText(text) {
   const fragment = document.createDocumentFragment(); // 暫時裝元素的容器
 
@@ -60,7 +62,7 @@ function createRichText(text) {
   return fragment;
 }
 
-// 「小明 已轉發」那一行，2 位以上朋友轉發時會用粉紅色標示
+/** 「小明 已轉發」那一行，2 位以上朋友轉發時會用粉紅色標示 */
 function createRepostLine(tweet) {
   const text = getRepostText(tweet);
   if (text === "") return null;
@@ -71,7 +73,7 @@ function createRepostLine(tweet) {
   return createElement("div", { class: className, title: allNames }, `↻ ${text}`);
 }
 
-// 滑鼠移到時間上會看到的說明
+/** 滑鼠移到時間上會看到的說明 */
 function getTimeTooltip(tweet) {
   const lines = [`發文：${formatDateTime(tweet.time)}`];
   if (tweet.collectedAt) lines.push(`蒐集：${formatDateTime(tweet.collectedAt)}`);
@@ -79,6 +81,7 @@ function getTimeTooltip(tweet) {
   return lines.join("\n");
 }
 
+/** 建立「翻譯」或「顯示原文」按鈕；不需要翻譯的推文沒有按鈕 */
 function createTranslateButton(tweet) {
   if (!canTranslate(tweet)) return null;
 
@@ -88,6 +91,7 @@ function createTranslateButton(tweet) {
   return button;
 }
 
+/** 建立「下載」按鈕，全部下載過就顯示「✓ 已下載」 */
 function createDownloadButton(tweet) {
   if (!hasMedia(tweet)) return null;
 
@@ -102,14 +106,14 @@ function createDownloadButton(tweet) {
   return createElement("button", { class: className, title: title, onclick: () => downloadTweets([tweet]) }, text);
 }
 
-// 打開 X 上的原貼文，方便按讚、收藏或回覆
+/** 打開 X 上的原貼文，方便按讚、收藏或回覆 */
 function createOpenLink(tweet) {
   const link = createLink("open-link", tweet.url, "在 X 開啟");
   link.title = "開啟原貼文，可以按讚、收藏或回覆";
   return link;
 }
 
-// 推文最上面那一列：名字、帳號、時間和按鈕
+/** 推文最上面那一列：名字、帳號、時間和按鈕 */
 function createTweetHeader(tweet, showAuthor) {
   const header = createElement("div", { class: "meta" });
 
@@ -135,6 +139,7 @@ function createTweetHeader(tweet, showAuthor) {
   return header;
 }
 
+/** 建立譯文區塊；還沒翻譯就回傳 null */
 function createTranslation(tweet) {
   const result = translation.results.get(tweet.url);
   if (!translation.shownUrls.has(tweet.url) || result === undefined) return null;
@@ -146,6 +151,7 @@ function createTranslation(tweet) {
   return box;
 }
 
+/** 建立一張圖片，點了會放大 */
 function createImage(imageUrl) {
   return createElement("img", {
     src: imageUrl,
@@ -155,6 +161,7 @@ function createImage(imageUrl) {
   });
 }
 
+/** 建立一部影片：能直接播放就放播放器，不能就放封面和連到 X 的連結 */
 function createVideo(tweet, video) {
   const box = createElement("div", { class: "vid" });
 
@@ -176,7 +183,7 @@ function createVideo(tweet, video) {
   return box;
 }
 
-// 圖片與影片區塊，最多顯示 4 個
+/** 圖片與影片區塊，最多顯示 4 個 */
 function createMedia(tweet) {
   if (!hasMedia(tweet)) return null;
 
@@ -188,7 +195,10 @@ function createMedia(tweet) {
 
 // ---------- 一則完整的推文 ----------
 
-// showAuthor 是 false 時不顯示頭像和名字（用在「依作者」，因為上面已經有作者了）
+/**
+ * 建立一則完整的推文。
+ * showAuthor 是 false 時不顯示頭像和名字（用在「依作者」，因為上面已經有作者了）
+ */
 function createTweet(tweet, showAuthor) {
   const body = createElement("div");
   body.append(createTweetHeader(tweet, showAuthor));
@@ -221,11 +231,13 @@ function createTweet(tweet, showAuthor) {
 
 // ---------- 三種檢視方式 ----------
 
+/** 建立「清單」檢視：推文一則一則往下排 */
 export function createListView(tweets) {
   const items = tweets.map((tweet) => createTweet(tweet, true));
   return createElement("div", { class: "list" }, items);
 }
 
+/** 建立「依作者」檢視：同一位作者的推文放在一起 */
 export function createAuthorView(tweets) {
   // 把推文依帳號分組：帳號 → 這個人的推文
   const groups = new Map();
@@ -255,13 +267,14 @@ export function createAuthorView(tweets) {
   return list;
 }
 
-// 圖片牆裡每張圖下方的文字和按鈕
+/** 圖片牆裡每張圖下方的文字：作者名字和推文開頭 */
 function createGalleryCaption(tweet) {
   const shortText = (tweet.text || "").slice(0, 80);
   const authorLink = createElement("a", { href: tweet.url, target: "_blank", rel: "noopener" }, tweet.name);
   return createElement("figcaption", {}, authorLink, " ", shortText);
 }
 
+/** 建立「圖片牆」檢視：只顯示圖片和影片封面 */
 export function createGalleryView(tweets) {
   const gallery = createElement("div", { class: "gallery" });
 

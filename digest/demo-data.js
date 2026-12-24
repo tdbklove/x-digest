@@ -1,5 +1,6 @@
 // 示範資料：不是從擴充功能打開摘要頁時（例如用 VS Code 的 Live Server），用來預覽版面
 
+/** 建立一則示範推文，沒有提到的欄位都先留空 */
 function createDemoTweet(number, name, handle, minutesAgo, text) {
   return {
     url: `#${number}`,
@@ -17,6 +18,7 @@ function createDemoTweet(number, name, handle, minutesAgo, text) {
   };
 }
 
+/** 取得所有示範推文，包含一般、轉發、舊格式和外文等不同情況 */
 export function getDemoTweets() {
   const basic = createDemoTweet(1, "示範帳號", "@demo", 10, "這是一則示範推文 https://example.com #測試 @someone");
   basic.metrics = "12 則回覆、30 次轉發、200 個喜歡";

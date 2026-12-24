@@ -18,13 +18,15 @@
 
   // ---------- 小工具 ----------
 
-  // 等待一段時間，用法：await sleep(1000)
+  /** 等待一段時間，用法：await sleep(1000) */
   function sleep(milliseconds) {
     return new Promise((resolve) => setTimeout(resolve, milliseconds));
   }
 
-  // 依序嘗試多個選擇器，回傳第一個找到的元素
-  // X 改版後網頁結構不同，所以很多地方要同時準備新版和舊版的選擇器
+  /**
+   * 依序嘗試多個選擇器，回傳第一個找到的元素
+   * X 改版後網頁結構不同，所以很多地方要同時準備新版和舊版的選擇器
+   */
   function findFirst(parent, selectors) {
     for (const selector of selectors) {
       const element = parent.querySelector(selector);
@@ -33,7 +35,7 @@
     return null;
   }
 
-  // 取出元素裡的文字。不直接用 textContent，是因為 X 的表情符號是圖片，會漏掉
+  /** 取出元素裡的文字。不直接用 textContent，是因為 X 的表情符號是圖片，會漏掉 */
   function getText(element) {
     if (!element) return "";
 
@@ -52,6 +54,7 @@
     return text;
   }
 
+  /** 取出元素裡的文字，並去掉頭尾的空白和換行 */
   function getTrimmedText(element) {
     return getText(element).trim();
   }
@@ -60,8 +63,10 @@
   // 選擇器說明：[id$="-text"] 是「id 結尾為 -text」的元素（X 新版），
   // [data-testid="..."] 是 X 舊版的寫法
 
-  // 推文 ID 裡面藏著發文時間：去掉最後 22 個位元，再加上 X 規定的起算時間
-  // 數字太大，一般的數字會不準，所以用 BigInt（數字後面加 n）
+  /**
+   * 推文 ID 裡面藏著發文時間：去掉最後 22 個位元，再加上 X 規定的起算時間
+   * 數字太大，一般的數字會不準，所以用 BigInt（數字後面加 n）
+   */
   function getTimeFromUrl(url) {
     const match = url.match(/\/status\/(\d+)/);
     if (match === null) return "";
@@ -69,6 +74,7 @@
     return new Date(Number(milliseconds)).toISOString();
   }
 
+  /** 讀取推文的網址；找不到就回傳空字串（通常是廣告） */
   function readTweetUrl(article) {
     let link = article.querySelector('a[id$="-time"][href*="/status/"]');
     if (link === null) {
@@ -81,6 +87,7 @@
     return link.href;
   }
 
+  /** 讀取發文時間。舊版網頁直接寫在 <time> 裡，新版要從推文 ID 算出來 */
   function readTime(article, url) {
     const oldTime = article.querySelector("time");
     if (oldTime !== null && oldTime.getAttribute("datetime")) {
@@ -89,6 +96,7 @@
     return getTimeFromUrl(url);
   }
 
+  /** 讀取作者的名字、帳號和頭像，回傳 { name, handle, avatar } */
   function readAuthor(article, url) {
     const author = { name: "", handle: "", avatar: "" };
 
@@ -121,6 +129,7 @@
     return author;
   }
 
+  /** 讀取推文裡所有圖片的網址，重複的只留一個 */
   function readImages(attachments) {
     const urls = [];
     for (const image of attachments.querySelectorAll('img[src*="pbs.twimg.com/media"]')) {
@@ -135,6 +144,7 @@
     return urls;
   }
 
+  /** 讀取推文裡所有影片，每部影片是 { poster, src }，也就是封面和影片網址 */
   function readVideos(article) {
     const videos = [];
     for (const video of article.querySelectorAll("video")) {
@@ -152,7 +162,7 @@
     return videos;
   }
 
-  // 連結預覽卡片（貼網址時出現的那種），沒有就回傳 null
+  /** 連結預覽卡片（貼網址時出現的那種），沒有就回傳 null */
   function readLinkCard(article, attachments) {
     const oldCard = article.querySelector('[data-testid="card.wrapper"]');
     let link = null;
@@ -168,18 +178,19 @@
     return { url: link.href, image: image === null ? "" : image.src };
   }
 
-  // 推文上方的小字，例如「小明 已轉發」
+  /** 推文上方的小字，例如「小明 已轉發」 */
   function findContextElement(article) {
     return findFirst(article, ['[id$="-social"]', '[data-testid="socialContext"]']);
   }
 
+  /** 讀取推文上方的小字；「已釘選」不需要顯示，所以回傳空字串 */
   function readContext(article) {
     const text = getTrimmedText(findContextElement(article));
     if (text === "已釘選" || text === "Pinned") return "";
     return text;
   }
 
-  // 是誰轉發的。回傳陣列，因為之後可能會加上其他也轉發的朋友
+  /** 是誰轉發的。回傳陣列，因為之後可能會加上其他也轉發的朋友 */
   function readReposters(article) {
     const context = readContext(article);
     if (!REPOST_PATTERN.test(context)) return [];
@@ -195,7 +206,7 @@
     return [{ name: name || account, handle: account === "" ? "" : `@${account}` }];
   }
 
-  // 回覆、轉貼、喜歡的數量
+  /** 回覆、轉貼、喜歡的數量 */
   function readMetrics(article) {
     const element = findFirst(article, [
       '[id$="-counts"][aria-label]',
@@ -207,6 +218,7 @@
 
   // ---------- 讀取整則推文 ----------
 
+  /** 讀取一整則推文，把上面各個 read 函式的結果組成一份資料；廣告會回傳 null */
   function readTweet(article) {
     const url = readTweetUrl(article);
     if (url === "") return null; // 廣告沒有時間連結，略過
@@ -236,7 +248,7 @@
     };
   }
 
-  // 推文是不是真的出現在畫面上。X 會先載入還沒捲到的推文，那些不能算
+  /** 推文是不是真的出現在畫面上。X 會先載入還沒捲到的推文，那些不能算 */
   function isOnScreen(article) {
     const isVisible = article.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
     if (!isVisible) return false;
@@ -252,7 +264,7 @@
 
   // ---------- 合併重複的推文 ----------
 
-  // 把兩份轉發者名單合在一起，同一個人只留一次
+  /** 把兩份轉發者名單合在一起，同一個人只留一次 */
   function mergeReposters(oldList, newList) {
     const merged = [...oldList];
     for (const person of newList) {
@@ -264,11 +276,12 @@
     return merged;
   }
 
+  /** 計算推文有幾個圖片和影片，用來比較哪一份資料比較完整 */
   function countMedia(tweet) {
     return tweet.images.length + tweet.videos.length;
   }
 
-  // 同一則推文又出現時，把新舊資料合成一份
+  /** 同一則推文又出現時，把新舊資料合成一份 */
   function mergeTweets(oldTweet, newTweet) {
     let merged = { ...oldTweet };
     // 圖片和影片有時比較晚載入，新的比較完整就用新的
@@ -283,7 +296,7 @@
     return merged;
   }
 
-  // 讀取目前畫面上的所有推文，回傳新增了幾則
+  /** 讀取目前畫面上的所有推文，回傳新增了幾則 */
   function readTweetsOnScreen() {
     let newCount = 0;
     for (const article of document.querySelectorAll("article")) {
@@ -307,7 +320,7 @@
 
   // ---------- 蒐集流程 ----------
 
-  // 記錄是從哪個頁面、哪個分頁蒐集的
+  /** 記錄是從哪個頁面、哪個分頁蒐集的 */
   function getSource() {
     const tab = document.querySelector('[role="tab"][aria-selected="true"]');
     const tabName = getTrimmedText(tab);
@@ -315,7 +328,7 @@
     return `${location.pathname} · ${tabName}`;
   }
 
-  // 載入以前蒐集的推文，順便去掉過期的
+  /** 載入以前蒐集的推文，順便去掉過期的 */
   async function loadSavedTweets() {
     const saved = await chrome.storage.local.get(["tweets", "settings"]);
     const settings = saved.settings || {};
@@ -324,7 +337,7 @@
     }
   }
 
-  // 存檔。控制面板和摘要頁會讀取這些資料
+  /** 存檔。控制面板和摘要頁會讀取這些資料 */
   async function saveProgress(stateName, target, startCount) {
     await chrome.storage.local.set({
       tweets: [...collectedTweets.values()],
@@ -340,6 +353,7 @@
     });
   }
 
+  /** 蒐集推文的主流程：讀取畫面 → 存檔 → 往下捲 → 等一下，重複到數量夠了、被停止，或捲不出新推文 */
   async function collectTweets(options) {
     if (isRunning) return;
     isRunning = true;

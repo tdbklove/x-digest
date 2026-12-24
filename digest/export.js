@@ -3,6 +3,7 @@
 import { createElement, formatDateTime } from "./helpers.js";
 import { getRepostText, getVisibleTweets } from "./filter.js";
 
+/** 把文字存成檔案，下載到電腦 */
 function saveTextFile(filename, content, type) {
   // 先把文字變成一個暫時的網址，再用程式點一下連結來下載
   const blob = new Blob([content], { type: type });
@@ -12,11 +13,12 @@ function saveTextFile(filename, content, type) {
   setTimeout(() => URL.revokeObjectURL(url), 1000); // 用完釋放記憶體
 }
 
-// 檔名用的時間，例如 2026-12-24-09-30
+/** 檔名用的時間，例如 2026-12-24-09-30 */
 function getTimestamp() {
   return new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
 }
 
+/** 把一則推文變成 Markdown 文字 */
 function tweetToMarkdown(tweet) {
   const lines = [`### ${tweet.name} (${tweet.handle}) — ${formatDateTime(tweet.time)}`];
 
@@ -42,11 +44,13 @@ function tweetToMarkdown(tweet) {
   return lines.join("\n");
 }
 
+/** 按下「匯出 Markdown」：把目前顯示的推文存成 .md 檔 */
 export function exportMarkdown() {
   const content = getVisibleTweets().map(tweetToMarkdown).join("\n\n");
   saveTextFile(`x-digest-${getTimestamp()}.md`, `# X 河道摘要\n\n${content}\n`, "text/markdown");
 }
 
+/** 按下「匯出 JSON」：把目前顯示的推文存成 .json 檔 */
 export function exportJson() {
   const content = JSON.stringify(getVisibleTweets(), null, 2); // 2 是縮排的空格數
   saveTextFile(`x-digest-${getTimestamp()}.json`, content, "application/json");

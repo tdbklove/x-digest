@@ -21,7 +21,7 @@ const STATUS_TEXT = {
 
 // ---------- 和 X 分頁溝通 ----------
 
-// 取得目前的分頁；如果不是 X 就回傳 null
+/** 取得目前的分頁；如果不是 X 就回傳 null */
 async function getXTab() {
   const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
   const tab = tabs[0];
@@ -31,7 +31,7 @@ async function getXTab() {
   return isX ? tab : null;
 }
 
-// 傳訊息給 X 分頁裡的 content.js
+/** 傳訊息給 X 分頁裡的 content.js */
 async function sendToTab(tab, message) {
   try {
     await chrome.tabs.sendMessage(tab.id, message);
@@ -47,12 +47,13 @@ async function sendToTab(tab, message) {
 
 // ---------- 設定 ----------
 
-// 讀取輸入框的數字；沒填就用預設值，太小就用最小值
+/** 讀取輸入框的數字；沒填就用預設值，太小就用最小值 */
 function readNumber(input, defaultValue, minValue) {
   const number = Number(input.value) || defaultValue;
   return Math.max(number, minValue);
 }
 
+/** 讀取控制面板上目前填的設定 */
 function readSettings() {
   return {
     maxTweets: readNumber(maxInput, 100, 10),
@@ -62,6 +63,7 @@ function readSettings() {
   };
 }
 
+/** 把設定顯示到控制面板的輸入框，並更新說明文字 */
 function showSettings(settings) {
   maxInput.value = settings.maxTweets;
   delayInput.value = settings.delay;
@@ -79,6 +81,7 @@ function showSettings(settings) {
   }
 }
 
+/** 儲存目前的設定，並回傳存好的內容 */
 async function saveSettings() {
   const settings = readSettings();
   showSettings(settings); // 數字可能被修正過，重新顯示一次
@@ -86,6 +89,7 @@ async function saveSettings() {
   return settings;
 }
 
+/** 打開控制面板時，載入上次存的設定 */
 async function loadSettings() {
   const saved = await chrome.storage.local.get("settings");
   // 先用畫面上的預設值，再用存過的設定蓋過去
@@ -94,6 +98,7 @@ async function loadSettings() {
 
 // ---------- 顯示蒐集狀態 ----------
 
+/** 顯示蒐集狀態的文字；正在蒐集時多顯示一條進度條 */
 function showStatusMessage(status, collecting) {
   statusBox.replaceChildren(); // 清空
   if (!status.state) return; // 還沒蒐集過
@@ -116,6 +121,7 @@ function showStatusMessage(status, collecting) {
   }
 }
 
+/** 讀取最新資料，更新按鈕和蒐集狀態 */
 async function render() {
   const saved = await chrome.storage.local.get(["status", "tweets"]);
   const status = saved.status || {};
@@ -136,6 +142,7 @@ async function render() {
 
 // ---------- 按鈕 ----------
 
+/** 按下「開始蒐集」：先存設定，再通知 X 分頁開始 */
 async function handleStartClick() {
   const settings = await saveSettings();
   const tab = await getXTab();
@@ -146,6 +153,7 @@ async function handleStartClick() {
   await sendToTab(tab, { type: "start", options: settings });
 }
 
+/** 按下「停止蒐集」：通知 X 分頁停下來 */
 async function handleStopClick() {
   const tab = await getXTab();
   if (tab === null) {
@@ -155,10 +163,12 @@ async function handleStopClick() {
   await sendToTab(tab, { type: "stop" });
 }
 
+/** 按下「開啟摘要頁」：在新分頁打開 digest.html */
 function handleOpenClick() {
   chrome.tabs.create({ url: chrome.runtime.getURL("digest.html") });
 }
 
+/** 按下「清除所有推文」：先確認，再刪除推文和蒐集狀態 */
 async function handleClearClick() {
   const question = "確定要清除所有已蒐集的推文嗎？清除後無法復原，已下載的圖片和影片不受影響。";
   if (confirm(question)) {
